@@ -170,3 +170,79 @@ Describe 'Get-CESitName' {
         Get-CESitName -Guids '' -NameMap $map | Should -Be ''
     }
 }
+
+Describe 'ConvertTo-CETextRow' {
+    It 'adds a leading quote to a value that starts with <Name>' -ForEach @(
+        @{ Name = 'an equals sign';                   Value = '=1+1';    Expected = "'=1+1" }
+        @{ Name = 'a plus sign';                      Value = '+1';      Expected = "'+1" }
+        @{ Name = 'a minus sign';                     Value = '-1';      Expected = "'-1" }
+        @{ Name = 'an at sign';                       Value = '@team';   Expected = "'@team" }
+        @{ Name = 'a tab';                            Value = "`tname";  Expected = "'`tname" }
+        @{ Name = 'a carriage return';                Value = "`rname";  Expected = "'`rname" }
+        @{ Name = 'white space and an equals sign';   Value = ' =1+1';   Expected = "' =1+1" }
+    ) {
+        $row = [pscustomobject]@{ FileName = $Value } | ConvertTo-CETextRow
+        $row.FileName | Should -BeExactly $Expected
+    }
+    It 'copies <Name> as it is' -ForEach @(
+        @{ Name = 'a value that already has the quote'; Value = "'=1+1" }
+        @{ Name = 'a sign inside the text';             Value = 'Q3 = final' }
+        @{ Name = 'an empty string';                    Value = '' }
+        @{ Name = 'a null value';                       Value = $null }
+        @{ Name = 'a number';                           Value = -5 }
+    ) {
+        $row = [pscustomobject]@{ FileName = $Value } | ConvertTo-CETextRow
+        $row.FileName | Should -BeExactly $Value
+    }
+    It 'keeps the column order and does not change the input object' {
+        $source = [pscustomobject][ordered]@{ TagName = 'Test Tag'; Workload = 'EXO'; FileName = '=1+1' }
+        $row = $source | ConvertTo-CETextRow
+        $row.PSObject.Properties.Name | Should -Be @('TagName', 'Workload', 'FileName')
+        $source.FileName | Should -BeExactly '=1+1'
+    }
+}
+
+Describe 'Text values in the exported CSV files' {
+    BeforeAll {
+        $script:repoRoot = Split-Path $PSScriptRoot -Parent
+        $script:csvName = 'items_SensitiveInformationType_Test_Tag.csv'
+
+        # Offline stand-ins for the Security & Compliance cmdlets that the two scripts call.
+        function Get-ConnectionInformation {
+            [pscustomobject]@{ State = 'Connected'; ConnectionUri = 'https://compliance.contoso.com' }
+        }
+        function Get-DlpSensitiveInformationType {
+            [pscustomobject]@{ Name = 'Test Tag'; Guid = '11111111-1111-1111-1111-111111111111' }
+        }
+        function Export-ContentExplorerData {
+            [pscustomobject]@{ RecordsReturned = 2; MorePagesAvailable = $false }
+            foreach ($subject in '=1+1', 'Q3 numbers') {
+                [pscustomobject]@{
+                    FileSourceUrl = 'alex@contoso.com'; FileName = $subject
+                    SensitiveInfoTypes = ''; SensitiveInfoTypesData = ''
+                }
+            }
+        }
+    }
+
+    It 'Export-CEItems.ps1 writes them with a leading quote' {
+        $dir = Join-Path $TestDrive 'worker'
+        & (Join-Path $repoRoot 'Export-CEItems.ps1') -TagType SensitiveInformationType -TagName 'Test Tag' `
+            -Workloads EXO -OutDir $dir
+        $rows = @(Import-Csv (Join-Path $dir $csvName))
+        $rows.FileName | Should -Be @("'=1+1", 'Q3 numbers')
+        $rows[0].FileSourceUrl | Should -Be 'alex@contoso.com'
+    }
+    It 'Invoke-CESweep.ps1 also covers per-tag files from earlier runs in the roll-up' {
+        $dir = Join-Path $TestDrive 'sweep'
+        $null = New-Item -ItemType Directory -Path $dir
+        # The per-tag file exists, so the sweep skips the export and only builds the roll-up.
+        foreach ($subject in '=1+1', "'=1+1", 'Q3 numbers') {
+            [pscustomobject]@{ TagName = 'Test Tag'; FileName = $subject } |
+                Export-Csv (Join-Path $dir $csvName) -NoTypeInformation -Append
+        }
+        & (Join-Path $repoRoot 'Invoke-CESweep.ps1') -Workloads EXO -OutDir $dir
+        $rows = @(Import-Csv (Join-Path $dir 'items_all.csv'))
+        $rows.FileName | Should -Be @("'=1+1", "'=1+1", 'Q3 numbers')
+    }
+}

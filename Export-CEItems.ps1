@@ -125,7 +125,8 @@ foreach ($workload in $Workloads) {
                     $row['ItemMaxConfidence'] = $conf.ItemMaxConfidence
                     # Friendly names for the SensitiveInfoTypes GUIDs (same order).
                     $row['SensitiveInfoTypeNames'] = Get-CESitName -Guids ([string]$row['SensitiveInfoTypes']) -NameMap $sitNameMap
-                    $allRecords.Add([pscustomobject]$row)
+                    # Text that starts with a sign such as = or - stays text in a spreadsheet.
+                    $allRecords.Add(([pscustomobject]$row | ConvertTo-CETextRow))
                 }
             }
         } while ($morePages)

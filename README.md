@@ -78,7 +78,7 @@ Verify Pester tests still pass:
 
 ```bash
 pwsh -NoProfile -Command "Invoke-Pester ./tests -CI"
-# Expected: Tests Passed: 61
+# Expected: Tests Passed: 80
 ```
 
 ---
@@ -227,6 +227,10 @@ Columns are described in the [What you get out](#what-you-get-out) section above
 
 Concatenation of every `items_*.csv` (excluding itself). Because per-tag files can have slightly different schemas across workloads and tag types, the roll-up collects the union of all column names and re-emits each row with that full column set, leaving missing fields blank. This means you can analyse a single CSV in Excel/Power BI without worrying about which workload contributed which columns.
 
+### Text values that start with a sign
+
+A text value that starts with `=`, `+`, `-`, `@`, a tab or a carriage return is written with a leading single quote, so a spreadsheet shows it as text. For example, the subject `-draft` is written as `'-draft`. Allow for the quote when you match such a value exactly.
+
 ### `sweep.log`
 
 Append-only, timestamped, one line per worker invocation:
@@ -292,10 +296,12 @@ The most common cause is a TagName that doesn't actually exist in the tenant for
 
 ```powershell
 Invoke-Pester ./tests -CI
-# Expected: Tests Passed: 61
+# Expected: Tests Passed: 80
 ```
 
-`tests/CEHelpers.Tests.ps1` covers the pure-logic exporter helpers (`Get-CESafeName`, `Test-CETagNameFilter`, `Get-CETagTypeEnumeration`, and the confidence/SIT-name parsers); `tests/Helpers.Tests.ps1` covers the `helpers/` reporting module against synthetic CSV fixtures. Cmdlet integration is covered by manual smoke testing against a real M365 tenant — no offline equivalent exists for `Export-ContentExplorerData`.
+`tests/CEHelpers.Tests.ps1` covers the pure-logic exporter helpers (`Get-CESafeName`, `Test-CETagNameFilter`, `Get-CETagTypeEnumeration`, the confidence/SIT-name parsers, and `ConvertTo-CETextRow`) and the text values that the two scripts write; `tests/Helpers.Tests.ps1` covers the `helpers/` reporting module against synthetic CSV fixtures.
+
+Cmdlet integration is covered by manual smoke testing against a real M365 tenant — no offline equivalent exists for `Export-ContentExplorerData`.
 
 ---
 

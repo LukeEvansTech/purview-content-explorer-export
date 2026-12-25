@@ -58,7 +58,7 @@ The orchestrator. Connects to Security & Compliance PowerShell, enumerates tags,
 2. **Enumerate tags.** For each requested `TagType`, calls the matching `Get-*` cmdlet and applies `-NameLike`/`-NameNotLike` filters. Deduplicates on `(TagType, Name)` since some `Get-*` cmdlets return multiple objects with the same display name.
 3. **DryRun short-circuit.** If `-DryRun`, prints the planned `(TagType, TagName)` list and exits. The connection check is skipped under DryRun, so this works offline against an unauthenticated session - it'll print warnings about cmdlets being unavailable, which is the expected behaviour for a smoke test.
 4. **Dispatch.** For each tag, checks if the per-tag CSV exists. If yes and `-Force` not set → log `skip` and continue. Otherwise invoke `Export-CEItems.ps1` with the same parameters.
-5. **Roll-up.** After the dispatch loop, concatenate every `items_*.csv` (except `items_all.csv`) into `items_all.csv`, computing the column union so schemas-divergent files don't drop columns.
+5. **Roll-up.** After the dispatch loop, concatenate every `items_*.csv` (except `items_all.csv`) into `items_all.csv`, computing the column union so schemas-divergent files don't drop columns. Text values that start with a sign such as `=` or `-` get a leading single quote, also when they come from an earlier per-tag file - see [Output schema](output-schema.md#text-values-that-start-with-a-sign).
 6. **Exit code.** `0` if `failed=0`, `1` otherwise.
 
 ## Edge cases handled

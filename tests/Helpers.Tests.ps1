@@ -355,3 +355,42 @@ Describe 'Compare-ExportDelta' {
         $d[0].Change | Should -Be 'Added'
     }
 }
+
+Describe 'Text values that carry the added leading quote' {
+    BeforeAll {
+        # The same mail, exported once as it is and once with the quote that the exporter adds.
+        $script:plain  = Get-ExoRow -TagType 'Sensitivity' -TagName '+Internal' -Upn 'alex@contoso.com' -Subject '=1+1'
+        $script:quoted = Get-ExoRow -TagType 'Sensitivity' -TagName "'+Internal" -Upn 'alex@contoso.com' -Subject "'=1+1"
+        $script:hit    = Get-ExoRow -TagType 'SensitiveInformationType' -TagName "'+TestPII" -Upn 'alex@contoso.com' -Subject "'=1+1"
+    }
+
+    It 'Compare-ExportDelta reports no change when only the added quote differs' {
+        $o = Join-Path $TestDrive 'quote-old'
+        $n = Join-Path $TestDrive 'quote-new'
+        Export-FixtureCsv -Dir $o -Name 'items_Sensitivity_Internal.csv' -Rows @($plain)
+        Export-FixtureCsv -Dir $n -Name 'items_Sensitivity_Internal.csv' -Rows @($quoted)
+        Compare-ExportDelta -Old $o -New $n | Should -BeNullOrEmpty
+    }
+    It 'Find-UnlabeledPII finds the label in a per-tag file from an earlier run' {
+        $d = Join-Path $TestDrive 'quote-mixed'
+        Export-FixtureCsv -Dir $d -Name 'items_Sensitivity_Internal.csv' -Rows @($plain)
+        Export-FixtureCsv -Dir $d -Name 'items_SensitiveInformationType_TestPII.csv' -Rows @($hit)
+        Find-UnlabeledPII -Path $d -PIIClassifier '+TestPII' | Should -BeNullOrEmpty
+    }
+    It 'Find-UnlabeledPII matches a classifier by its original name and keeps text as text in a CSV' {
+        $d = Join-Path $TestDrive 'quote-report'
+        Export-FixtureCsv -Dir $d -Name 'items_SensitiveInformationType_TestPII.csv' -Rows @($hit)
+        $file = Join-Path $TestDrive 'unlabeled-pii.csv'
+        Find-UnlabeledPII -Path $d -PIIClassifier '+TestPII' | ConvertTo-CETextRow |
+            Export-Csv $file -NoTypeInformation
+        $row = Import-Csv $file
+        $row.Classifier | Should -BeExactly "'+TestPII"
+        $row.FileName   | Should -BeExactly "'=1+1"
+    }
+    It 'ConvertTo-CETextRow is the same in lib/ and in helpers/' {
+        $lib = Import-Module "$PSScriptRoot/../lib/CEHelpers.psm1" -Force -PassThru
+        $module = Get-Module PurviewContentExplorerHelpers
+        $lib.ExportedFunctions['ConvertTo-CETextRow'].Definition |
+            Should -BeExactly $module.ExportedFunctions['ConvertTo-CETextRow'].Definition
+    }
+}

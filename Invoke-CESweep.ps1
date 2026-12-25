@@ -252,8 +252,11 @@ if ($perTagFiles.Count -gt 0) {
         foreach ($row in $rollupRows) {
             foreach ($prop in $row.PSObject.Properties) { [void]$allColumns.Add($prop.Name) }
         }
+        # ConvertTo-CETextRow runs here as well as in the worker: per-tag files from earlier runs
+        # are kept, and a value that already has the leading quote does not get a second one.
         $rollupRows |
             Select-Object -Property ([string[]]$allColumns) |
+            ConvertTo-CETextRow |
             Export-Csv -Path $rollupFile -Encoding UTF8 -NoTypeInformation
     } else {
         # All per-tag files were empty (header-only). Write an empty roll-up.

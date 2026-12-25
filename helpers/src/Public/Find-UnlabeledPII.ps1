@@ -30,6 +30,9 @@ function Find-UnlabeledPII {
     .EXAMPLE
         Find-UnlabeledPII -Path ./output/
 
+    .EXAMPLE
+        Find-UnlabeledPII -Path ./output/ | ConvertTo-CETextRow | Export-Csv ./unlabeled-pii.csv -NoTypeInformation
+
     .OUTPUTS
         PSCustomObject for each unlabelled PII item.
     #>
@@ -85,7 +88,7 @@ function Find-UnlabeledPII {
             }
 
             if (-not $hasTagName) { continue }
-            $name = [string]$row.TagName
+            $name = ConvertFrom-CEText $row.TagName
             $isPii = $false
             foreach ($pattern in $PIIClassifier) {
                 if ($name -like $pattern) { $isPii = $true; break }

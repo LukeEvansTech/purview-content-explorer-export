@@ -43,7 +43,7 @@ function Compare-ExportDelta {
             foreach ($row in $rows) {
                 $key = Get-CEItemIdentity -Row $row
                 if (-not $key) { continue }
-                $tag = '{0}/{1}' -f $row.TagType, $row.TagName
+                $tag = '{0}/{1}' -f $row.TagType, (ConvertFrom-CEText $row.TagName)
                 if (-not $snap.ContainsKey($key)) {
                     $snap[$key] = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
                 }

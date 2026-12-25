@@ -47,6 +47,7 @@ You normally don't call this directly; the orchestrator dispatches it. But it's 
     a. First call: `Export-ContentExplorerData -TagType $T -TagName $N -Workload $W -PageSize $P -ErrorAction Stop`.
     b. While `MorePagesAvailable` is `True`, repeat with `-PageCookie`.
     c. For each returned record, prepend `TagType` / `TagName` / `Workload` columns.
+    d. Text values that start with a sign such as `=` or `-` get a leading single quote - see [Output schema](output-schema.md#text-values-that-start-with-a-sign).
 3. **Per-workload error handling.** Errors are caught and warning-logged (`workload=<X> failed: <message>`). The loop continues to the next workload.
 4. **All-workloads-errored detection.** If every attempted workload threw, the worker re-throws so the orchestrator records the tag as `fail` rather than misleadingly reporting `succeeded with 0 rows`.
 5. **Empty-result handling.** If all workloads succeeded but returned 0 rows, write a header-only marker file so skip-existing on re-run leaves it alone.

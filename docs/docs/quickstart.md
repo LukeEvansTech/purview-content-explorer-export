@@ -32,7 +32,7 @@ Verify Pester tests still pass:
 
 ```bash
 pwsh -NoProfile -Command "Invoke-Pester ./tests -CI"
-# Expected: Tests Passed: 61
+# Expected: Tests Passed: 80
 ```
 
 ## Run

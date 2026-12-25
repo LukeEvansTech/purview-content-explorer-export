@@ -10,7 +10,8 @@
     FunctionsToExport = @(
         'Find-UnlabeledPII',
         'Get-LabelCoverageByWorkload',
-        'Compare-ExportDelta'
+        'Compare-ExportDelta',
+        'ConvertTo-CETextRow'
     )
     CmdletsToExport   = @()
     VariablesToExport = @()
