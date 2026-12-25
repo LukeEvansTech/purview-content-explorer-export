@@ -22,7 +22,7 @@ Prerelease working state. Tag `v1.0.0` once the design has stabilised in real-te
 ### Changed
 
 - Lowered the `#Requires` floor from PowerShell 7.0 to 5.1 so the scripts run on stock Windows PowerShell 5.1. Made the pipeline `.Count` checks and CSV reads array-safe (`@(...)`) for strict-mode parity across 5.1 and 7. On 5.1, CSV output carries a UTF-8 BOM.
-- A text value that starts with `=`, `+`, `-`, `@`, a tab or a carriage return (also after leading white space) is written to the per-tag CSV files and to `items_all.csv` with a leading single quote, so a spreadsheet shows it as text. A filter, join or script outside this repository that uses the exact value must allow for the quote.
+- A text value that starts with `=`, `+`, `-`, `@`, a tab or a carriage return (also after leading whitespace) is written to the per-tag CSV files and to `items_all.csv` with a leading single quote, so a spreadsheet shows it as text. A filter, join or script outside this repository that uses the exact value must allow for the quote.
 - The `helpers/` functions ignore the added quote when they identify an item or a tag, so an item exported before and after this change is still the same item in `Compare-ExportDelta`.
 
 ### Fixed

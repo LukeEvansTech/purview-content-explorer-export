@@ -48,13 +48,17 @@ A 15-row example is in [`examples/items_all.sample.csv`](examples/items_all.samp
 
 - **PowerShell 5.1+ or PowerShell 7+.** The scripts declare `#Requires -Version 5.1`, so they run on stock Windows PowerShell 5.1 as well as PowerShell 7 (macOS, Windows, Linux). On 5.1, CSV output is written as UTF-8 _with_ a BOM (PowerShell 7 omits it) — Excel, Power BI, and `Import-Csv` all read either form.
 - **`ExchangeOnlineManagement` module** (provides `Connect-IPPSSession` and `Export-ContentExplorerData`). Use **v3 or later** — on Windows PowerShell 5.1 the connection probe prefers `Get-ConnectionInformation`, which v3+ supplies (it falls back to `Get-Label` on older modules):
+
   ```powershell
   Install-Module ExchangeOnlineManagement -Scope CurrentUser
   ```
+
 - **`Pester` 5+** — only needed if you want to run the offline unit tests:
+
   ```powershell
   Install-Module Pester -Scope CurrentUser -SkipPublisherCheck
   ```
+
 - **Microsoft 365 account with the `Content Explorer List Viewer` role group** assigned in Microsoft Purview. Without this, `Export-ContentExplorerData` returns "access denied" for every call.
 
 ---
@@ -183,10 +187,12 @@ A typical 50-SIT credential sweep takes ~1–1.5 hours; a wider sweep can run fo
 
 1. When the token expires, the worker will fail every workload for the current and subsequent tags (`all 4 workload(s) errored — see warnings above`). Each failed tag is logged to `sweep.log` as `fail`.
 2. **Re-authenticate and re-run the same command.** Skip-existing means tags whose per-tag CSV already exists are skipped, so the sweep picks up where it left off:
+
    ```powershell
    Connect-IPPSSession      # re-auth
    ./Invoke-CESweep.ps1 -NamesFile ./my-sits.csv   # resume
    ```
+
 3. Use `-Force` only if you actually want to export tags again that already have a CSV.
 
 The orchestrator exits with code 1 if any tag failed in the run, 0 otherwise. CI-style automation can re-run on non-zero exit.

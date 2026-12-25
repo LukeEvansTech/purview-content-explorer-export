@@ -66,7 +66,7 @@ falls back to printing the raw GUID, so nothing is silently dropped. These are S
 
 ### Text values that start with a sign
 
-A text value that starts with `=`, `+`, `-`, `@`, a tab or a carriage return (also after leading white space) is written with a leading single quote, so a spreadsheet shows it as text. For example, the subject `-draft` is written as `'-draft`. This applies to every text column, in the per-tag files and in the roll-up.
+A text value that starts with `=`, `+`, `-`, `@`, a tab or a carriage return (also after leading whitespace) is written with a leading single quote, so a spreadsheet shows it as text. For example, the subject `-draft` is written as `'-draft`. This applies to every text column, in the per-tag files and in the roll-up.
 
 Allow for the quote when you match such a value exactly in Power BI or in a script. The `helpers/` functions do this for you.
 

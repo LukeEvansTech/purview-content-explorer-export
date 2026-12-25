@@ -30,7 +30,7 @@ The orchestrator. Connects to Security & Compliance PowerShell, enumerates tags,
 | `-Workloads` | `string[]` | `EXO,ODB,SPO,Teams` | Subset to query |
 | `-OutDir` | `string` | `./output` | Where per-tag CSVs and the roll-up land |
 | `-PageSize` | `int` | `1000` | 1-10000, passed through to the cmdlet |
-| `-Force` | `switch` | off | Re-export tags even if a per-tag CSV already exists |
+| `-Force` | `switch` | off | Export tags again even if a per-tag CSV already exists |
 | `-DryRun` | `switch` | off | Enumerate + filter, print the plan, exit. No item exports, no connection check |
 
 ## Examples
