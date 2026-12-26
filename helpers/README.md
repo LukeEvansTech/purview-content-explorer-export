@@ -49,6 +49,7 @@ Compare-ExportDelta -Old ./output-2026-04/ -New ./output-2026-05/
 | `Find-UnlabeledPII`           | Returns items containing PII (per the Purview classifier) that have no sensitivity label applied. |
 | `Get-LabelCoverageByWorkload` | Returns label-coverage percentage broken down by Exchange / SharePoint / OneDrive / Teams.        |
 | `Compare-ExportDelta`         | Diffs two exports — items added, removed, re-classified.                                          |
+| `ConvertTo-CETextRow`         | Prepares rows for `Export-Csv`: text that starts with a sign such as `=` gets a leading quote.    |
 
 ## Contributing
 

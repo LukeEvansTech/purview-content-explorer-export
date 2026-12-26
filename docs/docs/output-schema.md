@@ -64,6 +64,14 @@ without manual lookups. A GUID with no matching name (e.g. a SIT deleted since t
 falls back to printing the raw GUID, so nothing is silently dropped. These are SIT names only;
 `SensitivityLabel` and `TrainableClassifiers` GUIDs are left as-is.
 
+### Text values that start with a sign
+
+A text value that starts with `=`, `+`, `-`, `@`, a tab or a carriage return (also after leading whitespace) is written with a leading single quote, so a spreadsheet shows it as text. For example, the subject `-draft` is written as `'-draft`. This applies to every text column, in the per-tag files and in the roll-up.
+
+Allow for the quote when you match such a value exactly in Power BI or in a script. The `helpers/` functions do this for you.
+
+A per-tag file from an earlier version is not rewritten; `items_all.csv` has the quote in either case.
+
 ## Roll-up - `items_all.csv`
 
 Concatenation of every per-tag `items_*.csv` (excluding `items_all.csv` itself). Schemas can vary across workloads (SPO/ODB rows have a real `FileUrl`, EXO rows don't), so the roll-up **column-unions** all per-tag files: it collects every property name across all rows and re-emits each row with that full column set, leaving missing fields blank.

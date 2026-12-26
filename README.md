@@ -48,13 +48,17 @@ A 15-row example is in [`examples/items_all.sample.csv`](examples/items_all.samp
 
 - **PowerShell 5.1+ or PowerShell 7+.** The scripts declare `#Requires -Version 5.1`, so they run on stock Windows PowerShell 5.1 as well as PowerShell 7 (macOS, Windows, Linux). On 5.1, CSV output is written as UTF-8 _with_ a BOM (PowerShell 7 omits it) — Excel, Power BI, and `Import-Csv` all read either form.
 - **`ExchangeOnlineManagement` module** (provides `Connect-IPPSSession` and `Export-ContentExplorerData`). Use **v3 or later** — on Windows PowerShell 5.1 the connection probe prefers `Get-ConnectionInformation`, which v3+ supplies (it falls back to `Get-Label` on older modules):
+
   ```powershell
   Install-Module ExchangeOnlineManagement -Scope CurrentUser
   ```
+
 - **`Pester` 5+** — only needed if you want to run the offline unit tests:
+
   ```powershell
   Install-Module Pester -Scope CurrentUser -SkipPublisherCheck
   ```
+
 - **Microsoft 365 account with the `Content Explorer List Viewer` role group** assigned in Microsoft Purview. Without this, `Export-ContentExplorerData` returns "access denied" for every call.
 
 ---
@@ -78,7 +82,7 @@ Verify Pester tests still pass:
 
 ```bash
 pwsh -NoProfile -Command "Invoke-Pester ./tests -CI"
-# Expected: Tests Passed: 61
+# Expected: Tests Passed: 80
 ```
 
 ---
@@ -183,10 +187,12 @@ A typical 50-SIT credential sweep takes ~1–1.5 hours; a wider sweep can run fo
 
 1. When the token expires, the worker will fail every workload for the current and subsequent tags (`all 4 workload(s) errored — see warnings above`). Each failed tag is logged to `sweep.log` as `fail`.
 2. **Re-authenticate and re-run the same command.** Skip-existing means tags whose per-tag CSV already exists are skipped, so the sweep picks up where it left off:
+
    ```powershell
    Connect-IPPSSession      # re-auth
    ./Invoke-CESweep.ps1 -NamesFile ./my-sits.csv   # resume
    ```
+
 3. Use `-Force` only if you actually want to export tags again that already have a CSV.
 
 The orchestrator exits with code 1 if any tag failed in the run, 0 otherwise. CI-style automation can re-run on non-zero exit.
@@ -226,6 +232,10 @@ Columns are described in the [What you get out](#what-you-get-out) section above
 ### Roll-up — `items_all.csv`
 
 Concatenation of every `items_*.csv` (excluding itself). Because per-tag files can have slightly different schemas across workloads and tag types, the roll-up collects the union of all column names and re-emits each row with that full column set, leaving missing fields blank. This means you can analyse a single CSV in Excel/Power BI without worrying about which workload contributed which columns.
+
+### Text values that start with a sign
+
+A text value that starts with `=`, `+`, `-`, `@`, a tab or a carriage return is written with a leading single quote, so a spreadsheet shows it as text. For example, the subject `-draft` is written as `'-draft`. Allow for the quote when you match such a value exactly.
 
 ### `sweep.log`
 
@@ -292,10 +302,12 @@ The most common cause is a TagName that doesn't actually exist in the tenant for
 
 ```powershell
 Invoke-Pester ./tests -CI
-# Expected: Tests Passed: 61
+# Expected: Tests Passed: 80
 ```
 
-`tests/CEHelpers.Tests.ps1` covers the pure-logic exporter helpers (`Get-CESafeName`, `Test-CETagNameFilter`, `Get-CETagTypeEnumeration`, and the confidence/SIT-name parsers); `tests/Helpers.Tests.ps1` covers the `helpers/` reporting module against synthetic CSV fixtures. Cmdlet integration is covered by manual smoke testing against a real M365 tenant — no offline equivalent exists for `Export-ContentExplorerData`.
+`tests/CEHelpers.Tests.ps1` covers the pure-logic exporter helpers (`Get-CESafeName`, `Test-CETagNameFilter`, `Get-CETagTypeEnumeration`, the confidence/SIT-name parsers, and `ConvertTo-CETextRow`) and the text values that the two scripts write; `tests/Helpers.Tests.ps1` covers the `helpers/` reporting module against synthetic CSV fixtures.
+
+Cmdlet integration is covered by manual smoke testing against a real M365 tenant — no offline equivalent exists for `Export-ContentExplorerData`.
 
 ---
 

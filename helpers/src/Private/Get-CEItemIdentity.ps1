@@ -16,6 +16,8 @@ function Get-CEItemIdentity {
 
         Note the EXO/Teams fallback key is as fine-grained as the export allows: two emails in the
         same mailbox with an identical subject share a key and are treated as one item.
+
+        The leading quote that the exporter adds to some text values is not part of the identity.
     #>
     [CmdletBinding()]
     param(
@@ -29,8 +31,8 @@ function Get-CEItemIdentity {
 
     $src  = $Row.PSObject.Properties['FileSourceUrl']
     $name = $Row.PSObject.Properties['FileName']
-    $srcValue  = if ($src)  { [string]$src.Value }  else { '' }
-    $nameValue = if ($name) { [string]$name.Value } else { '' }
+    $srcValue  = if ($src)  { ConvertFrom-CEText $src.Value }  else { '' }
+    $nameValue = if ($name) { ConvertFrom-CEText $name.Value } else { '' }
     if ([string]::IsNullOrEmpty($srcValue) -and [string]::IsNullOrEmpty($nameValue)) {
         return $null
     }

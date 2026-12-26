@@ -27,16 +27,16 @@ The orchestrator imports the worker as a script (`& $workerScript ...`) per tag,
 
 ```powershell
 Invoke-Pester ./tests -CI
-# Expected: Tests Passed: 61
+# Expected: Tests Passed: 80
 
 # Or a single file:
 Invoke-Pester ./tests/CEHelpers.Tests.ps1 -CI
-# Expected: Tests Passed: 34
+# Expected: Tests Passed: 49
 ```
 
 The exporter's pure-logic helpers (`Get-CESafeName`, `Test-CETagNameFilter`,
-`Get-CETagTypeEnumeration`, `Get-CEConfidenceSummary`, `Get-CESitName`) are unit-tested in
-`tests/CEHelpers.Tests.ps1`, and the `helpers/` reporting module in `tests/Helpers.Tests.ps1`
+`Get-CETagTypeEnumeration`, `Get-CEConfidenceSummary`, `Get-CESitName`, `ConvertTo-CETextRow`) are
+unit-tested in `tests/CEHelpers.Tests.ps1`, and the `helpers/` reporting module in `tests/Helpers.Tests.ps1`
 (synthetic CSV fixtures on `TestDrive`). Cmdlet integration is covered by manual smoke testing
 against a real M365 tenant - no offline equivalent exists for `Export-ContentExplorerData` and
 mocking it would just verify the mock.

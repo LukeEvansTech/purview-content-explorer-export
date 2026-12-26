@@ -4,13 +4,17 @@
 
 - **PowerShell 5.1+ or PowerShell 7+.** The scripts declare `#Requires -Version 5.1`, so they run on stock Windows PowerShell 5.1 as well as PowerShell 7 (macOS, Windows, Linux). On 5.1, CSV output is UTF-8 *with* a BOM (PowerShell 7 omits it) - Excel, Power BI, and `Import-Csv` all read either form.
 - **`ExchangeOnlineManagement` module** (provides `Connect-IPPSSession` and `Export-ContentExplorerData`). Use **v3 or later** - on Windows PowerShell 5.1 the connection probe prefers `Get-ConnectionInformation`, which v3+ supplies (it falls back to `Get-Label` on older modules):
-  ```powershell
-  Install-Module ExchangeOnlineManagement -Scope CurrentUser
-  ```
+
+    ```powershell
+    Install-Module ExchangeOnlineManagement -Scope CurrentUser
+    ```
+
 - **`Pester` 5+** - only needed if you want to run the offline unit tests:
-  ```powershell
-  Install-Module Pester -Scope CurrentUser -SkipPublisherCheck
-  ```
+
+    ```powershell
+    Install-Module Pester -Scope CurrentUser -SkipPublisherCheck
+    ```
+
 - **Microsoft 365 account with the `Content Explorer List Viewer` role group** assigned in Microsoft Purview. Without this, `Export-ContentExplorerData` returns "access denied" for every call.
 
 ## Install
@@ -32,7 +36,7 @@ Verify Pester tests still pass:
 
 ```bash
 pwsh -NoProfile -Command "Invoke-Pester ./tests -CI"
-# Expected: Tests Passed: 61
+# Expected: Tests Passed: 80
 ```
 
 ## Run

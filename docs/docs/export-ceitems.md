@@ -47,6 +47,7 @@ You normally don't call this directly; the orchestrator dispatches it. But it's 
     a. First call: `Export-ContentExplorerData -TagType $T -TagName $N -Workload $W -PageSize $P -ErrorAction Stop`.
     b. While `MorePagesAvailable` is `True`, repeat with `-PageCookie`.
     c. For each returned record, prepend `TagType` / `TagName` / `Workload` columns.
+    d. Text values that start with a sign such as `=` or `-` get a leading single quote - see [Output schema](output-schema.md#text-values-that-start-with-a-sign).
 3. **Per-workload error handling.** Errors are caught and warning-logged (`workload=<X> failed: <message>`). The loop continues to the next workload.
 4. **All-workloads-errored detection.** If every attempted workload threw, the worker re-throws so the orchestrator records the tag as `fail` rather than misleadingly reporting `succeeded with 0 rows`.
 5. **Empty-result handling.** If all workloads succeeded but returned 0 rows, write a header-only marker file so skip-existing on re-run leaves it alone.
@@ -54,6 +55,6 @@ You normally don't call this directly; the orchestrator dispatches it. But it's 
 
 ## Edge cases handled
 
-- **`Export-ContentExplorerData` returns null** - happens when the cmdlet emits `Write-Error` without throwing terminating (we've seen this with "A server side error has occurred"). The worker checks `$null -eq $response` before indexing and surfaces a clearer message via the catch path.
-- **`1..0` array-range trap** - when `RecordsReturned` is 0, naive code would index `$response[1..0]` which in PowerShell is `[1, 0]` (a length-2 array of two indexes), not empty. The worker explicitly guards with `if ($recordsReturned -gt 0)`.
+- **`Export-ContentExplorerData` returns null** - happens when the cmdlet emits `Write-Error` without throwing terminating (we've seen this with `A server side error has occurred`). The worker checks `$null -eq $response` before indexing and surfaces a clearer message via the catch path.
+- **`1..0` array-range trap** - when `RecordsReturned` is 0, naive code would index `$response[1..0]` which in PowerShell is `[1, 0]` (a length-2 array of two indices), not empty. The worker explicitly guards with `if ($recordsReturned -gt 0)`.
 - **Filename safe-name collisions** - two tag names that normalize to the same safe-name (e.g. `Credit/Debit Card` and `Credit-Debit Card` both → `Credit_Debit_Card`) would overwrite the same CSV. Rare in practice; not currently handled. The orchestrator's `(TagType, TagName)` dedupe doesn't catch this case.
