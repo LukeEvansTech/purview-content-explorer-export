@@ -50,5 +50,5 @@ One `PSCustomObject` per changed item (unchanged items are omitted):
 
 - Comparison is by tag membership, not row content - an item is `Reclassified` when the set of tags it appears under changes (for example it gained a sensitivity label or dropped a SIT match).
 - Item-identity and tag matching are case-insensitive, so URL- or name-casing drift between runs is not reported as a change.
-- Comparison removes a leading quote only for columns listed in `CEQuotedFields`. Re-export files containing added quotes without markers before comparing them. See [Text values](../output-schema.md#text-values-that-start-with-a-sign).
+- Comparison removes a leading quote only for columns listed in `CEQuotedFields`. If files contain added quotes without markers, export them again before comparing them. See [Text values](../output-schema.md#text-values-that-start-with-a-sign).
 - The `items_all.csv` roll-up is skipped in both folders (it duplicates every per-tag row) unless it is the only CSV present. Files lacking the `TagType`/`TagName` columns and rows with no derivable item identity are ignored.
