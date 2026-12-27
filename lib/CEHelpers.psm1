@@ -25,6 +25,7 @@ function Assert-CEExportOwner {
         [Parameter(Mandatory)][string]$Path,
         [Parameter(Mandatory)][string]$TagName
     )
+    $ErrorActionPreference = 'Stop'
     # Another tag may have owned this filename in a previous inventory.
     # Header-only files and legacy placeholders contain no name to compare.
     foreach ($candidate in $Path, "$Path.partial", "$Path.previous") {
@@ -35,7 +36,11 @@ function Assert-CEExportOwner {
         $row = Import-Csv -LiteralPath $candidate | Select-Object -First 1
         if (-not $row -or -not $row.PSObject.Properties['TagName']) { continue }
         $stored = $row.TagName
-        if ($row.PSObject.Properties['CEQuotedFields'] -and 'TagName' -in ($row.CEQuotedFields -split ',')) {
+        if (-not $row.PSObject.Properties['CEQuotedFields']) {
+            # Early exports escaped names without recording which fields changed.
+            $escaped = [pscustomobject]@{ TagName = $TagName } | ConvertTo-CETextRow
+            if ([string]::Equals($stored, $escaped.TagName, [StringComparison]::Ordinal)) { continue }
+        } elseif ('TagName' -in ($row.CEQuotedFields -split ',')) {
             $stored = $stored -replace "^'(?=\s*[=+\-@\t\r])", ''
         }
         if ($stored -and -not [string]::Equals($stored, $TagName, [StringComparison]::OrdinalIgnoreCase)) {
@@ -50,6 +55,7 @@ function Export-CECsv {
         [Parameter(Mandatory)][object[]]$Rows,
         [Parameter(Mandatory)][string]$Path
     )
+    $ErrorActionPreference = 'Stop'
     # Export-Csv takes its schema from the first row. Project the first-seen
     # union of columns, matching property names literally (including brackets).
     $columns = [ordered]@{}

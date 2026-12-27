@@ -29,6 +29,13 @@ Describe 'Content Explorer export and resume' {
                 [pscustomobject]@{ FileName = 'first'; SiteUrl = 'https://site.example' }
             } elseif ($scenario.Fault -eq 'short') {
                 [pscustomobject]@{ RecordsReturned = 1; MorePagesAvailable = $false }
+            } elseif ($scenario.Fault -in 'truncated', 'noCookie' -and $scenario.Calls -eq 3) {
+                if ($scenario.Fault -eq 'truncated') {
+                    [pscustomobject]@{ RecordsReturned = 2; MorePagesAvailable = $false }
+                } else {
+                    [pscustomobject]@{ RecordsReturned = 1; MorePagesAvailable = $true }
+                }
+                [pscustomobject]@{ FileName = 'usable'; SiteUrl = 'https://site.example' }
             } elseif ($scenario.Fault -eq 'repeat' -and $scenario.Calls -eq 3) {
                 [pscustomobject]@{ RecordsReturned = 0; MorePagesAvailable = $true; PageCookie = 'next' }
             } elseif ($scenario.Fault -eq 'second') {
@@ -77,6 +84,28 @@ Describe 'Content Explorer export and resume' {
         $scenario.Calls | Should -Be 3
         $csv | Should -Not -Exist
         (Import-Csv "$csv.partial").FileName | Should -Be @("'=mail", 'first')
+    }
+
+    It 'retains the usable rows of an incomplete <_> page' -ForEach @('truncated', 'noCookie') {
+        $scenario.Fault = $_
+        & $sweep @options
+        $LASTEXITCODE | Should -Be 1
+        $scenario.Calls | Should -Be 3
+        $csv | Should -Not -Exist
+        (Import-Csv "$csv.partial").FileName | Should -Be @("'=mail", 'first', 'usable')
+        $log | Should -FileContentMatch 'fail .*SPO'
+    }
+
+    It 'backs up the newest completed export when previous cleanup was interrupted' {
+        & $sweep @options
+        $latest = Get-Content $csv -Raw
+        '"TagName","FileName"', '"Sample","stale"' | Set-Content "$csv.previous"
+        $scenario.Fault = 'second'
+        & $sweep @options -Force
+        $LASTEXITCODE | Should -Be 1
+        $csv | Should -Not -Exist
+        (Get-Content "$csv.previous" -Raw) | Should -BeExactly $latest
+        $rollup | Should -Not -Exist
     }
 
     It 'protects the last good file through repeated failed forced refreshes' {
@@ -160,6 +189,21 @@ Describe 'Content Explorer export and resume' {
         (Import-Csv "$existing.previous").FileName | Should -Be 'original'
     }
 
+    It 'recognises the exact legacy escaped name only when the marker column is absent' {
+        $scenario.Names = @('=Sample')
+        $existing = Join-Path $dir 'items_SensitiveInformationType__Sample.csv'
+        [pscustomobject]@{ TagName = "'=Sample" } | Export-Csv $existing -NoTypeInformation
+        & $sweep @options
+        $LASTEXITCODE | Should -Be 0
+        $scenario.Calls | Should -Be 0
+
+        [pscustomobject]@{ TagName = "'+Sample" } | Export-Csv $existing -NoTypeInformation
+        { & $sweep @options -Force } | Should -Throw '*belongs to*'
+        [pscustomobject]@{ TagName = "'=Sample"; CEQuotedFields = '' } | Export-Csv $existing -NoTypeInformation
+        { & $sweep @options -Force } | Should -Throw '*belongs to*'
+        $scenario.Calls | Should -Be 0
+    }
+
     It 'recognises the same escaped tag on resume' {
         $scenario.Names = @('=Sample', '=Sample')
         & $sweep @options
@@ -183,5 +227,38 @@ Describe 'Content Explorer export and resume' {
         $csv | Should -Not -Exist
         $log | Should -Not -Exist
         Get-Content $existing | Should -Be 'unchanged'
+    }
+}
+
+Describe 'CSV helper failures under Continue' {
+    BeforeAll {
+        $script:helpers = Import-Module (Join-Path $PSScriptRoot '../lib/CEHelpers.psm1') -Force -PassThru
+    }
+    It 'stops on a nonterminating CSV <_> error' -ForEach @('read', 'write') {
+        $operation = $_
+        $file = Join-Path $TestDrive 'existing.csv'
+        'TagName', 'Sample' | Set-Content $file
+        {
+            # Use a local alias so the failure inherits the helper's preference,
+            # even when the test runner sets its own preference elsewhere.
+            & $helpers {
+                param($Path, $Operation)
+                $ErrorActionPreference = 'Continue'
+                function Write-FileError { Write-Error 'CSV unavailable' }
+                if ($Operation -eq 'read') {
+                    Set-Alias -Scope Local -Name Import-Csv -Value Write-FileError
+                    Assert-CEExportOwner -Path $Path -TagName Sample
+                } else {
+                    Set-Alias -Scope Local -Name Export-Csv -Value Write-FileError
+                    Export-CECsv -Rows ([pscustomobject]@{ TagName = 'Sample' }) -Path $Path
+                }
+            } $file $operation
+        } | Should -Throw '*CSV unavailable*'
+    }
+
+    It 'rejects a directory as the roll-up output file' {
+        $ErrorActionPreference = 'Continue'
+        $row = [pscustomobject]@{ TagName = 'Sample' }
+        { Export-CECsv -Rows $row -Path $TestDrive } | Should -Throw
     }
 }

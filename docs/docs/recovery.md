@@ -48,6 +48,8 @@ The worker publishes `items_<TagType>_<safe-name>.csv` only after writing the en
 - `.csv.previous` holds the last completed export during a forced refresh. Repeated failures leave it available for inspection.
 - A successful retry replaces the per-tag CSV and removes both recovery files. The roll-up includes only completed CSVs. A failed refresh of the last completed tag removes the stale roll-up.
 
+With a custom `-OutDir`, protect `.partial`, `.previous` and any `.tmp` files left by an interrupted run with the same access controls as the completed CSV. They can contain the same sensitive data.
+
 Run one sweep at a time in each output directory. If a process stops unexpectedly, resume the sweep before using the roll-up.
 
 ## Conflicting filenames

@@ -49,7 +49,8 @@ if (Test-Path -LiteralPath $outFile) {
     }
     # The final name is the resume marker. Keep the old data available but
     # outside the roll-up even if the worker stops during the refresh.
-    Move-Item -LiteralPath $outFile -Destination $previous
+    # A crash after publication can leave an older backup behind.
+    Move-Item -LiteralPath $outFile -Destination $previous -Force
 }
 
 $allRecords = New-Object System.Collections.Generic.List[object]
@@ -106,17 +107,12 @@ foreach ($workload in $Workloads) {
                 throw 'Export-ContentExplorerData returned no response (likely a server-side error the cmdlet did not throw).'
             }
 
-            # Response is an array: index 0 is metadata, indices 1..RecordsReturned are records.
+            # Save actual rows before checking the advertised count or cookie.
+            # A truncated page still contributes useful data to the partial file.
             $meta = $response[0]
-            $recordsReturned = [int]$meta.RecordsReturned
-            if ($recordsReturned -ne (@($response).Count - 1)) {
-                throw 'The page did not contain the advertised number of rows.'
-            }
-            $morePages = [bool]$meta.MorePagesAvailable
-            $pageCookie = if ($morePages) { [string]$meta.PageCookie } else { $null }
-
-            if ($recordsReturned -gt 0) {
-                foreach ($rec in $response[1..$recordsReturned]) {
+            $received = @($response).Count - 1
+            if ($received -gt 0) {
+                foreach ($rec in $response[1..$received]) {
                     # Convert PSCustomObject to a hashtable we can extend, then emit a new object
                     # so TagType/TagName/Workload land in the CSV columns.
                     $row = [ordered]@{
@@ -136,6 +132,11 @@ foreach ($workload in $Workloads) {
                     $allRecords.Add([pscustomobject]$row)
                 }
             }
+            if ([int]$meta.RecordsReturned -ne $received) {
+                throw 'The page did not contain the advertised number of rows.'
+            }
+            $morePages = [bool]$meta.MorePagesAvailable
+            $pageCookie = if ($morePages) { [string]$meta.PageCookie } else { $null }
             if ($morePages -and ([string]::IsNullOrWhiteSpace($pageCookie) -or -not $cookies.Add($pageCookie))) {
                 throw 'A continuation cookie was missing or repeated.'
             }
