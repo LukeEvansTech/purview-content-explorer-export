@@ -126,7 +126,7 @@ foreach ($workload in $Workloads) {
                     # Friendly names for the SensitiveInfoTypes GUIDs (same order).
                     $row['SensitiveInfoTypeNames'] = Get-CESitName -Guids ([string]$row['SensitiveInfoTypes']) -NameMap $sitNameMap
                     # Text that starts with a sign such as = or - stays text in a spreadsheet.
-                    $allRecords.Add(([pscustomobject]$row | ConvertTo-CETextRow))
+                    $allRecords.Add(([pscustomobject]$row | ConvertTo-CETextRow -TrackEscapes))
                 }
             }
         } while ($morePages)

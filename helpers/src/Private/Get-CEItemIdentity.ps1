@@ -26,13 +26,13 @@ function Get-CEItemIdentity {
 
     $fileUrl = $Row.PSObject.Properties['FileUrl']
     if ($fileUrl -and -not [string]::IsNullOrEmpty([string]$fileUrl.Value)) {
-        return [string]$fileUrl.Value
+        return (ConvertFrom-CEText $fileUrl.Value -Row $Row -Field FileUrl)
     }
 
     $src  = $Row.PSObject.Properties['FileSourceUrl']
     $name = $Row.PSObject.Properties['FileName']
-    $srcValue  = if ($src)  { ConvertFrom-CEText $src.Value }  else { '' }
-    $nameValue = if ($name) { ConvertFrom-CEText $name.Value } else { '' }
+    $srcValue  = if ($src)  { ConvertFrom-CEText $src.Value -Row $Row -Field FileSourceUrl }  else { '' }
+    $nameValue = if ($name) { ConvertFrom-CEText $name.Value -Row $Row -Field FileName } else { '' }
     if ([string]::IsNullOrEmpty($srcValue) -and [string]::IsNullOrEmpty($nameValue)) {
         return $null
     }

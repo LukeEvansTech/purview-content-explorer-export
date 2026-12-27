@@ -68,7 +68,7 @@ falls back to printing the raw GUID, so nothing is silently dropped. These are S
 
 A text value that starts with `=`, `+`, `-`, `@`, a tab or a carriage return (also after leading whitespace) is written with a leading single quote, so a spreadsheet shows it as text. For example, the subject `-draft` is written as `'-draft`. This applies to every text column, in the per-tag files and in the roll-up.
 
-Allow for the quote when you match such a value exactly in Power BI or in a script. The `helpers/` functions do this for you.
+The exporter lists the identity and tag columns it quoted in `CEQuotedFields`, separated by commas. The helpers remove only marked quotes for comparisons. Unmarked quotes are literal. Re-export older files that already contain added quotes without this column to recover their original identities.
 
 A per-tag file from an earlier version is not rewritten; `items_all.csv` has the quote in either case.
 

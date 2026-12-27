@@ -150,16 +150,27 @@ function ConvertTo-CETextRow {
     #>
     [CmdletBinding()]
     param(
-        [Parameter(Mandatory, ValueFromPipeline)][psobject]$InputObject
+        [Parameter(Mandatory, ValueFromPipeline)][psobject]$InputObject,
+        [switch]$TrackEscapes
     )
     process {
         $row = [ordered]@{}
+        $escaped = @()
         foreach ($prop in $InputObject.PSObject.Properties) {
             $value = $prop.Value
             if ($value -is [string] -and $value -match '^\s*[=+\-@\t\r]') {
                 $value = "'" + $value
+                if ($TrackEscapes -and $prop.Name -in 'FileName','FileSourceUrl','FileUrl','TagName') {
+                    $escaped += $prop.Name
+                }
             }
             $row[$prop.Name] = $value
+        }
+        if ($TrackEscapes) {
+            # A roll-up can contain both newly escaped rows and previously marked rows.
+            $marked = [string]$row['CEQuotedFields'] -split ','
+            $row['CEQuotedFields'] = (@('FileName','FileSourceUrl','FileUrl','TagName') |
+                Where-Object { $_ -in $escaped -or $_ -in $marked }) -join ','
         }
         [pscustomobject]$row
     }

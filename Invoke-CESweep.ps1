@@ -256,7 +256,7 @@ if ($perTagFiles.Count -gt 0) {
         # are kept, and a value that already has the leading quote does not get a second one.
         $rollupRows |
             Select-Object -Property ([string[]]$allColumns) |
-            ConvertTo-CETextRow |
+            ConvertTo-CETextRow -TrackEscapes |
             Export-Csv -Path $rollupFile -Encoding UTF8 -NoTypeInformation
     } else {
         # All per-tag files were empty (header-only). Write an empty roll-up.
