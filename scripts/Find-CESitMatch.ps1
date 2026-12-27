@@ -29,6 +29,8 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
+Import-Module (Join-Path $PSScriptRoot '../lib/CEHelpers.psm1') -Force
+
 # Default the output path to the OS temp folder; the literal /tmp does not
 # exist on the Windows PowerShell 5.1 deployment target. Resolved in the body
 # (not the param() default) per the repo's PS 5.1 conventions.
@@ -128,5 +130,6 @@ foreach ($row in $rows) {
 # Print only the non-exact matches (those needing changes)
 Write-Host "`n=== mappings needing change ==="
 $mappings | Where-Object { $_.Type -ne 'exact' } | Format-Table -AutoSize -Wrap
-$mappings | Where-Object { $_.Type -ne 'exact' } | Export-Csv $OutFile -NoTypeInformation -Encoding UTF8
+$mappings | Where-Object { $_.Type -ne 'exact' } |
+    ConvertTo-CETextRow | Export-Csv $OutFile -NoTypeInformation -Encoding UTF8
 Write-Host "exported to $OutFile"

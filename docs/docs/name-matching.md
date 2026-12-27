@@ -45,6 +45,8 @@ The companion script `scripts/Find-CESitMatch.ps1` connects to your tenant, dump
 # then save back to your source CSV.
 ```
 
+Use the printed name when editing your list. The [mapping CSV](find-cesitmatch.md#output-format) can add a leading quote to keep a name as text.
+
 The suggestion list will include the match type so you can see how confident each one is:
 
 ```text

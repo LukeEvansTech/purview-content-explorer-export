@@ -37,7 +37,11 @@ For each row's `Name`:
 
 ## Output format
 
-Printed table and exported CSV:
+Exact matches are omitted. Matching and the printed table use the original names. In the CSV, `Source` and `Suggested` get a leading single quote when they start with `=`, `+`, `-`, `@`, a tab or a carriage return, even after whitespace. This keeps the cell as text in a spreadsheet. An existing leading quote stays as it is.
+
+When copying a suggestion back to your list, use the name from the printed table. A leading quote in the CSV can also be part of the original name.
+
+### Example mappings
 
 ```text
 Source                                       Suggested                              Type

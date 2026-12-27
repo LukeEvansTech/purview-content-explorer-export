@@ -364,6 +364,26 @@ Describe 'Text values that carry the added leading quote' {
         $script:hit    = Get-ExoRow -TagType 'SensitiveInformationType' -TagName "'+TestPII" -Upn 'alex@contoso.com' -Subject "'=1+1"
     }
 
+    BeforeEach {
+        $script:quoted.CEQuotedFields = 'FileName,TagName'
+        $script:hit.CEQuotedFields = 'FileName,TagName'
+    }
+
+    It 'keeps a literal subject quote distinct in the same mailbox' {
+        $d = Join-Path $TestDrive 'literal-subject'
+        $label = Get-ExoRow -TagType Sensitivity -TagName Internal -Upn mailbox -Subject "'-draft"
+        $item = Get-ExoRow -TagType SensitiveInformationType -TagName TestPII -Upn mailbox -Subject '-draft'
+        $rows = @($label, $item) | ForEach-Object { [pscustomobject]$_ } |
+            ConvertTo-CETextRow -TrackEscapes | ConvertTo-CETextRow -TrackEscapes
+        Export-FixtureCsv -Dir $d -Name 'items_all.csv' -Rows $rows
+        $report = @(Find-UnlabeledPII -Path $d -PIIClassifier TestPII)
+        $report.Count | Should -Be 1
+        $report[0].CEQuotedFields | Should -BeExactly 'FileName'
+        $report[0].FileName | Should -BeExactly "'-draft"
+        Export-FixtureCsv -Dir $d -Name 'items_all.csv' -Rows @($label, $item)
+        @(Find-UnlabeledPII -Path $d -PIIClassifier TestPII).Count | Should -Be 1
+    }
+
     It 'Compare-ExportDelta reports no change when only the added quote differs' {
         $o = Join-Path $TestDrive 'quote-old'
         $n = Join-Path $TestDrive 'quote-new'

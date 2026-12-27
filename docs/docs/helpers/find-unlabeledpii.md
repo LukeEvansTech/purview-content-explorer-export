@@ -40,7 +40,7 @@ Find-UnlabeledPII -Path ./output/ -PIIClassifier '*Social Security*'
 
 # Triage the worst offenders into a CSV (ConvertTo-CETextRow keeps text values as text in a spreadsheet)
 Find-UnlabeledPII -Path ./output/ | Sort-Object Workload |
-    ConvertTo-CETextRow | Export-Csv ./unlabeled-pii.csv -NoTypeInformation
+    ConvertTo-CETextRow -TrackEscapes | Export-Csv ./unlabeled-pii.csv -NoTypeInformation
 ```
 
 ## Output
@@ -55,11 +55,12 @@ One `PSCustomObject` (type name `PurviewContentExplorerHelpers.UnlabeledPII`) pe
 | `FileUrl` | Full path to the file (SPO/ODB only; empty for EXO/Teams) |
 | `FileSourceUrl` | Site/mailbox URL - site root for SPO/ODB, the user's UPN for EXO/Teams |
 | `LastModifiedTime` | UTC timestamp, as exported |
+| `CEQuotedFields` | Comma-separated names of identity fields with a leading quote added by the exporter. Other leading quotes are literal. |
 
 ## Notes
 
 - `ConvertTo-CETextRow` is part of the same module. It writes a text value that starts with `=`, `+`, `-`, `@`, a tab or a carriage return with a leading single quote, as the exporter does - see [Output schema](../output-schema.md#text-values-that-start-with-a-sign).
-- `-PIIClassifier` is matched against the original classifier name, without a quote that the exporter added.
+- `-PIIClassifier` uses the original classifier name when the export marks the added quote. For older files, see [Text values](../output-schema.md#text-values-that-start-with-a-sign).
 - The `items_all.csv` roll-up is skipped (it duplicates every per-tag row) unless it is the only CSV in the folder. Files lacking a `TagType` column and rows with no derivable item identity are ignored.
 - Item-identity matching is case-insensitive, so URL-casing drift between sweeps does not produce false positives.
 - Because the per-row `SensitivityLabel` GUID marks labelled items, a Sensitivity sweep in the folder is not strictly required - but including one is still the most complete label signal.

@@ -31,7 +31,7 @@ function Find-UnlabeledPII {
         Find-UnlabeledPII -Path ./output/
 
     .EXAMPLE
-        Find-UnlabeledPII -Path ./output/ | ConvertTo-CETextRow | Export-Csv ./unlabeled-pii.csv -NoTypeInformation
+        Find-UnlabeledPII -Path ./output/ | ConvertTo-CETextRow -TrackEscapes | Export-Csv ./unlabeled-pii.csv -NoTypeInformation
 
     .OUTPUTS
         PSCustomObject for each unlabelled PII item.
@@ -88,7 +88,7 @@ function Find-UnlabeledPII {
             }
 
             if (-not $hasTagName) { continue }
-            $name = ConvertFrom-CEText $row.TagName
+            $name = ConvertFrom-CEText $row.TagName -Row $row -Field TagName
             $isPii = $false
             foreach ($pattern in $PIIClassifier) {
                 if ($name -like $pattern) { $isPii = $true; break }
@@ -96,7 +96,10 @@ function Find-UnlabeledPII {
             if (-not $isPii) { continue }
 
             if (-not $piiByItem.Contains($key)) {
+                $marker = $row.PSObject.Properties['CEQuotedFields']
+                $quoted = if ($marker) { [string]$marker.Value -split ',' } else { @() }
                 $piiByItem[$key] = @{
+                    CEQuotedFields   = (@('FileName','FileSourceUrl','FileUrl') | Where-Object { $_ -in $quoted }) -join ','
                     Classifiers      = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
                     Workload         = $(if ($hasWorkload) { [string]$row.Workload } else { '' })
                     FileName         = $(if ($hasFileName) { [string]$row.FileName } else { '' })
@@ -125,6 +128,7 @@ function Find-UnlabeledPII {
             FileUrl          = $info.FileUrl
             FileSourceUrl    = $info.FileSourceUrl
             LastModifiedTime = $info.LastModifiedTime
+            CEQuotedFields   = $info.CEQuotedFields
         }
     }
 }
