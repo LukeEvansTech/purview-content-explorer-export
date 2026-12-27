@@ -221,6 +221,8 @@ The companion script [`scripts/Find-CESitMatch.ps1`](scripts/Find-CESitMatch.ps1
 # the suggestions, hand-curate, then save back.
 ```
 
+Use the printed name when editing your list. The [mapping CSV](docs/docs/find-cesitmatch.md#output-format) can add a leading quote to keep a name as text.
+
 ---
 
 ## Output schema

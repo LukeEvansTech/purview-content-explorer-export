@@ -202,6 +202,41 @@ Describe 'ConvertTo-CETextRow' {
     }
 }
 
+Describe 'Find-CESitMatch.ps1 mapping CSV' {
+    BeforeAll {
+        function Get-ConnectionInformation {
+            [pscustomobject]@{ State = 'Connected'; ConnectionUri = 'compliance' }
+        }
+        function Connect-IPPSSession { throw 'Unexpected connection attempt' }
+        function Get-DlpSensitiveInformationType {
+            foreach ($label in '-First label', "'@Second label", 'Third label', '+Exact label') {
+                [pscustomobject]@{ Name = $label }
+            }
+        }
+    }
+
+    It 'formats both CSV columns once and keeps the printed suggestions unchanged' {
+        $source = Join-Path $TestDrive 'names.csv'
+        $output = Join-Path $TestDrive 'mappings.csv'
+        ' +First label', "'-Second label", 'Third', '+Exact label' |
+            ForEach-Object { [pscustomobject]@{ Name = $_ } } |
+            Export-Csv $source -NoTypeInformation -Encoding UTF8
+
+        $table = & (Join-Path $PSScriptRoot '../scripts/Find-CESitMatch.ps1') -NamesFile $source -OutFile $output |
+            Out-String -Width 200
+        $table | Should -Match '-First label'
+        $table | Should -Not -Match "' [+]First label"
+        $table | Should -Not -Match "'-First label"
+        $table | Should -Not -Match 'Exact label'
+
+        $rows = @(Import-Csv $output)
+        $rows.Count | Should -Be 3
+        $rows.Source | Should -Be @("' +First label", "'-Second label", 'Third')
+        $rows.Suggested | Should -Be @("'-First label", "'@Second label", 'Third label')
+        $rows.Type | Should -Be @('normalized-exact', 'normalized-exact', 'substring')
+    }
+}
+
 Describe 'Text values in the exported CSV files' {
     BeforeAll {
         $script:repoRoot = Split-Path $PSScriptRoot -Parent
