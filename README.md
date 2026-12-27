@@ -82,7 +82,6 @@ Verify Pester tests still pass:
 
 ```bash
 pwsh -NoProfile -Command "Invoke-Pester ./tests -CI"
-# Expected: Tests Passed: 80
 ```
 
 ---
@@ -185,7 +184,7 @@ A typical 50-SIT credential sweep takes ~1–1.5 hours; a wider sweep can run fo
 
 **Recovery is automatic-ish:**
 
-1. When the token expires, the worker will fail every workload for the current and subsequent tags (`all 4 workload(s) errored — see warnings above`). Each failed tag is logged to `sweep.log` as `fail`.
+1. If any workload fails, the worker saves available rows in `.csv.partial`. The sweep logs `fail` with the incomplete workloads and continues to the next tag.
 2. **Re-authenticate and re-run the same command.** Skip-existing means tags whose per-tag CSV already exists are skipped, so the sweep picks up where it left off:
 
    ```powershell
@@ -193,7 +192,7 @@ A typical 50-SIT credential sweep takes ~1–1.5 hours; a wider sweep can run fo
    ./Invoke-CESweep.ps1 -NamesFile ./my-sits.csv   # resume
    ```
 
-3. Use `-Force` only if you actually want to export tags again that already have a CSV.
+3. Use `-Force` to refresh completed tags. The worker keeps the previous CSV as `.csv.previous` until a successful refresh. See [Recovery](docs/docs/recovery.md) for details.
 
 The orchestrator exits with code 1 if any tag failed in the run, 0 otherwise. CI-style automation can re-run on non-zero exit.
 
@@ -229,7 +228,7 @@ Use the printed name when editing your list. The [mapping CSV](docs/docs/find-ce
 
 ### Per-tag CSV — `items_<TagType>_<safe-name>.csv`
 
-Columns are described in the [What you get out](#what-you-get-out) section above. Schema can vary slightly by workload — for example SPO/ODB rows have a real `FileUrl`, while EXO rows have an empty `FileUrl` and the email subject in `FileName`. The orchestrator's roll-up handles this by **column-unioning** all per-tag files when producing `items_all.csv`.
+Columns are described in the [What you get out](#what-you-get-out) section above. Schema can vary slightly by workload — for example SPO/ODB rows have a real `FileUrl`, while EXO rows have an empty `FileUrl` and the email subject in `FileName`. The worker preserves every workload’s columns in order of first appearance, leaving unavailable fields blank.
 
 ### Roll-up — `items_all.csv`
 
@@ -304,7 +303,6 @@ The most common cause is a TagName that doesn't actually exist in the tenant for
 
 ```powershell
 Invoke-Pester ./tests -CI
-# Expected: Tests Passed: 80
 ```
 
 `tests/CEHelpers.Tests.ps1` covers the pure-logic exporter helpers (`Get-CESafeName`, `Test-CETagNameFilter`, `Get-CETagTypeEnumeration`, the confidence/SIT-name parsers, and `ConvertTo-CETextRow`) and the text values that the two scripts write; `tests/Helpers.Tests.ps1` covers the `helpers/` reporting module against synthetic CSV fixtures.
@@ -319,8 +317,9 @@ Cmdlet integration is covered by manual smoke testing against a real M365 tenant
 purview-content-explorer-export/
   Export-CEItems.ps1          # worker — one (TagType, TagName), N workloads
   Invoke-CESweep.ps1          # orchestrator — enumerate, filter, dispatch, roll-up
-  lib/CEHelpers.psm1          # pure helpers (offline-testable)
+  lib/CEHelpers.psm1          # shared file and row helpers
   tests/CEHelpers.Tests.ps1   # Pester unit tests (exporter helpers)
+  tests/Exports.Tests.ps1     # offline worker and sweep tests
   tests/Helpers.Tests.ps1     # Pester unit tests (helpers/ reporting module)
   scripts/Find-CESitMatch.ps1 # canonical-name matcher for non-canonical CSVs
   examples/
@@ -332,7 +331,7 @@ purview-content-explorer-export/
   output/                     # gitignored, created at runtime
 ```
 
-The orchestrator imports the worker as a script (`& $workerScript ...`) per tag, so each tag is a fresh script execution. Per-workload errors stay inside the worker (logged as warnings, don't abort the tag); per-tag errors stay inside the orchestrator (logged to `sweep.log` as `fail`, don't abort the sweep). Only a wholesale enumeration failure or connection failure aborts the run.
+The sweep checks for conflicting filenames before starting any workers. It runs a fresh worker script for each tag. The worker tries all requested workloads, keeps partial rows separately and reports any incomplete workloads to the sweep. The sweep logs `fail` and continues with the remaining tags.
 
 ---
 

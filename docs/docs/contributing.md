@@ -8,8 +8,9 @@ PRs welcome. The codebase is small (two PowerShell scripts + a helper module + P
 purview-content-explorer-export/
   Export-CEItems.ps1          # worker — one (TagType, TagName), N workloads
   Invoke-CESweep.ps1          # orchestrator — enumerate, filter, dispatch, roll-up
-  lib/CEHelpers.psm1          # pure helpers (offline-testable)
+  lib/CEHelpers.psm1          # shared file and row helpers
   tests/CEHelpers.Tests.ps1   # Pester unit tests (exporter helpers)
+  tests/Exports.Tests.ps1     # offline worker and sweep tests
   tests/Helpers.Tests.ps1     # Pester unit tests (helpers/ reporting module)
   scripts/Find-CESitMatch.ps1 # canonical-name fuzzy matcher
   examples/
@@ -21,13 +22,12 @@ purview-content-explorer-export/
   output/                     # gitignored, created at runtime
 ```
 
-The orchestrator imports the worker as a script (`& $workerScript ...`) per tag, so each tag is a fresh script execution. Per-workload errors stay inside the worker (logged as warnings, don't abort the tag); per-tag errors stay inside the orchestrator (logged to `sweep.log` as `fail`, don't abort the sweep). Only a wholesale enumeration failure or connection failure aborts the run.
+The sweep checks for conflicting filenames before starting any workers. It runs a fresh worker script for each tag. The worker tries all requested workloads, keeps partial rows separately and reports any incomplete workloads to the sweep. The sweep logs `fail` and continues with the remaining tags.
 
 ## Running tests locally
 
 ```powershell
 Invoke-Pester ./tests -CI
-# Expected: Tests Passed: 80
 
 # Or a single file:
 Invoke-Pester ./tests/CEHelpers.Tests.ps1 -CI
