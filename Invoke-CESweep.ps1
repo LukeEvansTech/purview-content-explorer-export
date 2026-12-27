@@ -42,10 +42,6 @@ $ErrorActionPreference = 'Stop'
 
 Import-Module (Join-Path $PSScriptRoot 'lib/CEHelpers.psm1') -Force
 
-if (-not (Test-Path $OutDir)) {
-    New-Item -ItemType Directory -Path $OutDir | Out-Null
-}
-
 # --- Load names from CSV if requested ---
 $namesFromFile = $null
 if ($NamesFile) {
@@ -124,6 +120,7 @@ function Get-CETagInventory {
     # the worker twice and overwrite the same per-tag CSV.
     $seen = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
 
+    $fileOwners = @{}
     foreach ($tt in $TagTypes) {
         $map = Get-CETagTypeEnumeration -TagType $tt
         $cmdlet = $map.Cmdlet
@@ -145,9 +142,18 @@ function Get-CETagInventory {
         foreach ($item in $items) {
             $name = $item.$nameProp
             if (-not $name) { continue }
-            if (-not (Test-CETagNameFilter -Name $name -NameLike $NameLike -NameNotLike $NameNotLike)) { continue }
             if (-not $seen.Add("${tt}|${name}")) { continue }
-            $inventory.Add([pscustomobject]@{ TagType = $tt; TagName = $name })
+            # A filtered-out tag can own the same file from an earlier run.
+            $file = Get-CEExportFileName -TagType $tt -TagName $name
+            $selected = Test-CETagNameFilter -Name $name -NameLike $NameLike -NameNotLike $NameNotLike
+            $prior = $fileOwners[$file]
+            if ($prior -and ($selected -or $prior.Selected)) {
+                throw "Tags '$($prior.Name)' and '$name' share the filename '$file'. Use separate output directories for individual exports."
+            }
+            $fileOwners[$file] = @{ Name = $name; Selected = $selected }
+            if ($selected) {
+                $inventory.Add([pscustomobject]@{ TagType = $tt; TagName = $name; FileName = $file })
+            }
         }
     }
     return ,$inventory.ToArray()
@@ -184,25 +190,33 @@ if ($DryRun) {
     return
 }
 
+# Check historical filenames before dispatching any tag, including on -Force.
+foreach ($tag in $inventory) {
+    Assert-CEExportOwner -Path (Join-Path $OutDir $tag.FileName) -TagName $tag.TagName
+}
+if (-not (Test-Path -LiteralPath $OutDir)) {
+    New-Item -ItemType Directory -Path $OutDir | Out-Null
+}
+
 $logFile = Join-Path $OutDir 'sweep.log'
 $workerScript = Join-Path $PSScriptRoot 'Export-CEItems.ps1'
 
+$hasPrevious = $false
 $counts = @{ processed = 0; succeeded = 0; skipped = 0; failed = 0 }
 
 function Write-SweepLog {
     param([string]$Status, [string]$TagType, [string]$TagName, [string]$Detail)
     $ts = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
     $line = "{0}  {1,-7} {2,-26} {3,-50} {4}" -f $ts, $Status, $TagType, ('"' + $TagName + '"'), $Detail
-    Add-Content -Path $logFile -Value $line
+    Add-Content -LiteralPath $logFile -Value $line
     Write-Host $line
 }
 
 foreach ($tag in $inventory) {
     $counts.processed++
-    $safeName = Get-CESafeName $tag.TagName
-    $expectedFile = Join-Path $OutDir ("items_{0}_{1}.csv" -f $tag.TagType, $safeName)
+    $expectedFile = Join-Path $OutDir $tag.FileName
 
-    if ((Test-Path $expectedFile) -and -not $Force) {
+    if ((Test-Path -LiteralPath $expectedFile) -and -not $Force) {
         Write-SweepLog -Status 'skip' -TagType $tag.TagType -TagName $tag.TagName -Detail 'exists'
         $counts.skipped++
         continue
@@ -218,14 +232,15 @@ foreach ($tag in $inventory) {
             -Force:$Force
 
         $rowCount = 0
-        if (Test-Path $expectedFile) {
+        if (Test-Path -LiteralPath $expectedFile) {
             # Subtract 1 for the header row.
-            $rowCount = [Math]::Max(0, (Get-Content $expectedFile | Measure-Object -Line).Lines - 1)
+            $rowCount = [Math]::Max(0, (Get-Content -LiteralPath $expectedFile | Measure-Object -Line).Lines - 1)
         }
         Write-SweepLog -Status 'ok' -TagType $tag.TagType -TagName $tag.TagName -Detail "rows=$rowCount"
         $counts.succeeded++
     }
     catch {
+        if (Test-Path -LiteralPath "$expectedFile.previous") { $hasPrevious = $true }
         Write-SweepLog -Status 'fail' -TagType $tag.TagType -TagName $tag.TagName -Detail $_.Exception.Message
         $counts.failed++
     }
@@ -235,33 +250,24 @@ foreach ($tag in $inventory) {
 $rollupFile = Join-Path $OutDir 'items_all.csv'
 # @(...) wrap forces an array even when Get-ChildItem returns a single FileInfo -
 # Set-StrictMode -Version Latest rejects .Count on a scalar.
-$perTagFiles = @(Get-ChildItem -Path $OutDir -Filter 'items_*.csv' |
-    Where-Object { $_.Name -ne 'items_all.csv' })
+$perTagFiles = @(Get-ChildItem -LiteralPath $OutDir -File -Filter 'items_*.csv' |
+    Where-Object { $_.Extension -eq '.csv' -and $_.Name -ne 'items_all.csv' })
 
 if ($perTagFiles.Count -gt 0) {
     Write-Host "rolling up $($perTagFiles.Count) per-tag file(s) into $rollupFile..."
     $rollupRows = foreach ($f in $perTagFiles) {
-        Import-Csv -Path $f.FullName
+        Import-Csv -LiteralPath $f.FullName
     }
     if ($rollupRows) {
-        # Column union: collect every property name across all rows before re-emitting.
-        # Without this, Import-Csv | Export-Csv adopts the first object's schema and silently
-        # drops columns that exist on later objects - e.g. SPO's SiteUrl when EXO files
-        # (which have UserPrincipalName instead) sort first.
-        $allColumns = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
-        foreach ($row in $rollupRows) {
-            foreach ($prop in $row.PSObject.Properties) { [void]$allColumns.Add($prop.Name) }
-        }
-        # ConvertTo-CETextRow runs here as well as in the worker: per-tag files from earlier runs
-        # are kept, and a value that already has the leading quote does not get a second one.
-        $rollupRows |
-            Select-Object -Property ([string[]]$allColumns) |
-            ConvertTo-CETextRow -TrackEscapes |
-            Export-Csv -Path $rollupFile -Encoding UTF8 -NoTypeInformation
+        # Apply text conversion here too for exports from earlier versions.
+        Export-CECsv -Rows $rollupRows -Path $rollupFile
     } else {
         # All per-tag files were empty (header-only). Write an empty roll-up.
-        Set-Content -Path $rollupFile -Value '' -Encoding UTF8
+        Set-Content -LiteralPath $rollupFile -Value '' -Encoding UTF8
     }
+} elseif ($hasPrevious -and (Test-Path -LiteralPath $rollupFile -PathType Leaf)) {
+    # A failed refresh of the only tag must not leave its old rows in the roll-up.
+    Remove-Item -LiteralPath $rollupFile
 } else {
     Write-Host 'no per-tag files found; roll-up not generated.'
 }

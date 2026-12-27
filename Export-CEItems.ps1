@@ -34,21 +34,26 @@ $ErrorActionPreference = 'Stop'
 
 Import-Module (Join-Path $PSScriptRoot 'lib/CEHelpers.psm1') -Force
 
-if (-not (Test-Path $OutDir)) {
+if (-not (Test-Path -LiteralPath $OutDir)) {
     New-Item -ItemType Directory -Path $OutDir | Out-Null
 }
 
-$safeName = Get-CESafeName $TagName
-$outFile = Join-Path $OutDir ("items_{0}_{1}.csv" -f $TagType, $safeName)
-
-if ((Test-Path $outFile) -and -not $Force) {
-    Write-Host "skip (exists): $outFile"
-    return
+$outFile = Join-Path $OutDir (Get-CEExportFileName -TagType $TagType -TagName $TagName)
+Assert-CEExportOwner -Path $outFile -TagName $TagName
+$previous = "$outFile.previous"
+$partial = "$outFile.partial"
+if (Test-Path -LiteralPath $outFile) {
+    if (-not $Force) {
+        Write-Host "skip (exists): $outFile"
+        return
+    }
+    # The final name is the resume marker. Keep the old data available but
+    # outside the roll-up even if the worker stops during the refresh.
+    Move-Item -LiteralPath $outFile -Destination $previous
 }
 
 $allRecords = New-Object System.Collections.Generic.List[object]
-$workloadsAttempted = 0
-$workloadsErrored = 0
+$failedWorkloads = New-Object System.Collections.Generic.List[string]
 
 # Enumerate every tenant SIT once to build a GUID -> name map. Used to (a) populate the
 # SensitiveInfoTypeNames column for every row (SIT GUIDs appear in the data for any tag type,
@@ -78,10 +83,10 @@ try {
 }
 
 foreach ($workload in $Workloads) {
-    $workloadsAttempted++
     Write-Host "  workload=$workload"
     try {
         $pageCookie = $null
+        $cookies = [System.Collections.Generic.HashSet[string]]::new()
         do {
             $params = @{
                 TagType     = $TagType
@@ -104,6 +109,9 @@ foreach ($workload in $Workloads) {
             # Response is an array: index 0 is metadata, indices 1..RecordsReturned are records.
             $meta = $response[0]
             $recordsReturned = [int]$meta.RecordsReturned
+            if ($recordsReturned -ne (@($response).Count - 1)) {
+                throw 'The page did not contain the advertised number of rows.'
+            }
             $morePages = [bool]$meta.MorePagesAvailable
             $pageCookie = if ($morePages) { [string]$meta.PageCookie } else { $null }
 
@@ -125,34 +133,45 @@ foreach ($workload in $Workloads) {
                     $row['ItemMaxConfidence'] = $conf.ItemMaxConfidence
                     # Friendly names for the SensitiveInfoTypes GUIDs (same order).
                     $row['SensitiveInfoTypeNames'] = Get-CESitName -Guids ([string]$row['SensitiveInfoTypes']) -NameMap $sitNameMap
-                    # Text that starts with a sign such as = or - stays text in a spreadsheet.
-                    $allRecords.Add(([pscustomobject]$row | ConvertTo-CETextRow -TrackEscapes))
+                    $allRecords.Add([pscustomobject]$row)
                 }
+            }
+            if ($morePages -and ([string]::IsNullOrWhiteSpace($pageCookie) -or -not $cookies.Add($pageCookie))) {
+                throw 'A continuation cookie was missing or repeated.'
             }
         } while ($morePages)
     }
     catch {
-        $workloadsErrored++
+        $failedWorkloads.Add($workload)
         Write-Warning "    workload=$workload failed: $($_.Exception.Message)"
     }
 }
 
-# If every attempted workload errored, surface this as a failure so the orchestrator marks
-# the tag as failed rather than reporting a misleading "succeeded with 0 rows".
-if ($workloadsAttempted -gt 0 -and $workloadsErrored -eq $workloadsAttempted) {
-    throw "all $workloadsAttempted workload(s) errored - see warnings above"
+# Never expose a partly written file under the name that means complete.
+# A retry starts from page one, so no rows are appended to an earlier attempt.
+$staged = Join-Path $OutDir ([IO.Path]::GetRandomFileName() + '.tmp')
+try {
+    if ($allRecords.Count -gt 0) {
+        Export-CECsv -Rows $allRecords -Path $staged
+    }
+    if ($failedWorkloads.Count -gt 0) {
+        # A failed retry with no rows must not discard an earlier partial export.
+        if ($allRecords.Count -gt 0) {
+            Move-Item -LiteralPath $staged -Destination $partial -Force
+        }
+        throw "Incomplete workloads: $($failedWorkloads -join ', '). Retry this tag."
+    }
+    if ($allRecords.Count -eq 0) {
+        # A header alone marks a successful empty result.
+        [pscustomobject]@{ TagType = ''; TagName = ''; Workload = '' } |
+            ConvertTo-Csv -NoTypeInformation | Select-Object -First 1 |
+            Set-Content -LiteralPath $staged -Encoding UTF8
+    }
+    Move-Item -LiteralPath $staged -Destination $outFile
+} finally {
+    if (Test-Path -LiteralPath $staged) { Remove-Item -LiteralPath $staged }
 }
-
-$partialNote = if ($workloadsErrored -gt 0) { " ($workloadsErrored of $workloadsAttempted workload(s) errored)" } else { '' }
-
-if ($allRecords.Count -gt 0) {
-    $allRecords | Export-Csv -Path $outFile -Encoding UTF8 -NoTypeInformation
-    Write-Host "wrote $($allRecords.Count) row(s)$partialNote to $outFile"
-} else {
-    # Write a header-only file so skip-existing behaves correctly on re-runs of empty tags.
-    [pscustomobject]@{ TagType = $TagType; TagName = $TagName; Workload = ''; } |
-        Export-Csv -Path $outFile -Encoding UTF8 -NoTypeInformation
-    # Trim the placeholder row, keeping only the header.
-    (Get-Content $outFile -TotalCount 1) | Set-Content $outFile -Encoding UTF8
-    Write-Host "wrote 0 row(s) (empty result)$partialNote to $outFile"
+foreach ($old in $partial, $previous) {
+    if (Test-Path -LiteralPath $old -PathType Leaf) { Remove-Item -LiteralPath $old }
 }
+Write-Host "wrote $($allRecords.Count) row(s) to $outFile"

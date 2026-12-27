@@ -1,5 +1,4 @@
-# CEHelpers.psm1 - pure helper functions for Content Explorer sweep scripts.
-# Cmdlet-calling logic lives in the top-level scripts; this module is offline-testable.
+# Shared Content Explorer file and row helpers. Service calls stay in the scripts.
 
 function Get-CESafeName {
     [CmdletBinding()]
@@ -9,6 +8,64 @@ function Get-CESafeName {
         [string]$Name
     )
     return [regex]::Replace($Name, '[^A-Za-z0-9._-]', '_')
+}
+
+function Get-CEExportFileName {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$TagType,
+        [Parameter(Mandatory)][string]$TagName
+    )
+    return 'items_{0}_{1}.csv' -f $TagType, (Get-CESafeName $TagName)
+}
+
+function Assert-CEExportOwner {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$Path,
+        [Parameter(Mandatory)][string]$TagName
+    )
+    # Another tag may have owned this filename in a previous inventory.
+    # Header-only files and legacy placeholders contain no name to compare.
+    foreach ($candidate in $Path, "$Path.partial", "$Path.previous") {
+        if (-not (Test-Path -LiteralPath $candidate)) { continue }
+        if (-not (Test-Path -LiteralPath $candidate -PathType Leaf)) {
+            throw "Expected a file at '$candidate'."
+        }
+        $row = Import-Csv -LiteralPath $candidate | Select-Object -First 1
+        if (-not $row -or -not $row.PSObject.Properties['TagName']) { continue }
+        $stored = $row.TagName
+        if ($row.PSObject.Properties['CEQuotedFields'] -and 'TagName' -in ($row.CEQuotedFields -split ',')) {
+            $stored = $stored -replace "^'(?=\s*[=+\-@\t\r])", ''
+        }
+        if ($stored -and -not [string]::Equals($stored, $TagName, [StringComparison]::OrdinalIgnoreCase)) {
+            throw "File '$candidate' belongs to '$stored'. Use a separate output directory for '$TagName'."
+        }
+    }
+}
+
+function Export-CECsv {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][object[]]$Rows,
+        [Parameter(Mandatory)][string]$Path
+    )
+    # Export-Csv takes its schema from the first row. Project the first-seen
+    # union of columns, matching property names literally (including brackets).
+    $columns = [ordered]@{}
+    foreach ($row in $Rows) {
+        foreach ($prop in $row.PSObject.Properties) { $columns[$prop.Name] = $null }
+    }
+    $Rows | ForEach-Object {
+        $record = [ordered]@{}
+        foreach ($name in $columns.psbase.Keys) {
+            $prop = $_.PSObject.Properties[$name]
+            $record[$name] = $null
+            if ($null -ne $prop) { $record[$name] = $prop.Value }
+        }
+        [pscustomobject]$record
+    } | ConvertTo-CETextRow -TrackEscapes |
+        Export-Csv -LiteralPath $Path -Encoding UTF8 -NoTypeInformation
 }
 
 function Test-CETagNameFilter {
@@ -176,4 +233,4 @@ function ConvertTo-CETextRow {
     }
 }
 
-Export-ModuleMember -Function Get-CESafeName, Test-CETagNameFilter, Get-CETagTypeEnumeration, Get-CEConfidenceSummary, Get-CESitName, ConvertTo-CETextRow
+Export-ModuleMember -Function Get-CESafeName, Get-CEExportFileName, Assert-CEExportOwner, Export-CECsv, Test-CETagNameFilter, Get-CETagTypeEnumeration, Get-CEConfidenceSummary, Get-CESitName, ConvertTo-CETextRow

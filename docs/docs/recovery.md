@@ -4,24 +4,24 @@ The `Connect-IPPSSession` token lives ~60 minutes. Sweeps wider than ~50 SITs al
 
 ## What happens at token expiry
 
-When the token expires, the worker fails every workload for the current and subsequent tags with a `server-side error` or null-response. Each failed tag is logged to `sweep.log` as `fail`:
+If the token expires between pages, the worker keeps the rows it received and tries the remaining workloads. A failure in any workload leaves the tag incomplete. The sweep records the affected workloads in `sweep.log`.
 
 ```text
-2026-04-30T14:32:09Z  fail    SensitiveInformationType   "Azure Storage Account Key"   ...
+2026-04-30T14:32:09Z  fail    SensitiveInformationType   "Example"   Incomplete workloads: SPO. Retry this tag.
 ```
 
-The sweep keeps running until it's processed every tag in the inventory, so you'll see a wave of failures rather than a hang.
+The sweep continues with the other tags. Check the log for failures before using the roll-up.
 
 ## How to resume
 
-Re-authenticate and re-run the same command. **Skip-existing** means tags whose per-tag CSV already exists are silently skipped, so the sweep picks up where it left off:
+Reconnect and repeat the same sweep with the same workloads. Leave out `-Force`. The sweep skips completed tags and restarts incomplete tags from page one across all requested workloads. It never appends to partial results.
 
 ```powershell
 Connect-IPPSSession                                    # re-auth
 ./Invoke-CESweep.ps1 -NamesFile ./my-sits.csv          # resume
 ```
 
-Use `-Force` only if you actually want to re-export tags that already have a CSV (e.g. you're re-running after a tenant policy change).
+Use `-Force` to refresh an existing CSV, including when you change the workload list. Older versions could publish a partial export under the completed filename. If earlier logs show a workload warning, refresh that tag once with `-Force`.
 
 ## Exit codes
 
@@ -40,14 +40,18 @@ For a fully unattended sweep (e.g. nightly), look at certificate-based authentic
 
 See Microsoft's docs on [App-only authentication for Exchange Online PowerShell](https://learn.microsoft.com/en-us/powershell/exchange/app-only-auth-powershell-v2) for the setup.
 
-## Resumability internals
+## Files during recovery
 
-The skip-existing check is purely filename-based:
+The worker publishes `items_<TagType>_<safe-name>.csv` only after writing the entire export. A header alone means that all requested workloads finished and returned no rows. The sweep logs `skip` for an existing CSV.
 
-```text
-output/items_<TagType>_<safe-name>.csv
-```
+- `.csv.partial` contains usable rows from an incomplete attempt. A failed attempt with zero rows leaves an earlier partial file in place.
+- `.csv.previous` holds the last completed export during a forced refresh. Repeated failures leave it available for inspection.
+- A successful retry replaces the per-tag CSV and removes both recovery files. The roll-up includes only completed CSVs. A failed refresh of the last completed tag removes the stale roll-up.
 
-If that file exists for a tag, the orchestrator emits a `skip` line and moves on - no API call, no auth needed. Tags that errored never wrote a per-tag CSV, so they're naturally retried.
+Run one sweep at a time in each output directory. If a process stops unexpectedly, resume the sweep before using the roll-up.
 
-This means you can also pre-seed `output/` with placeholder files to skip specific tags, or `rm` a single file to force re-export of just that one without using `-Force`.
+## Conflicting filenames
+
+Two names such as `A B` and `A_B` produce the same filename. The sweep stops before dispatch if a selected name collides with another name in the inventory, even when a filter excludes the other name. Export each individually with `Export-CEItems.ps1` and a separate `-OutDir`.
+
+The worker and sweep also check the first row of existing exports and recovery files for a different tag name. Empty files and header-only exports have no stored name. If a tenant rename could have reused one of those filenames, choose a fresh directory.
