@@ -56,5 +56,5 @@ You normally don't call this directly; the orchestrator dispatches it. But it's 
 ## Edge cases handled
 
 - **`Export-ContentExplorerData` returns null** - happens when the cmdlet emits `Write-Error` without throwing terminating (we've seen this with `A server side error has occurred`). The worker checks `$null -eq $response` before indexing and surfaces a clearer message via the catch path.
-- **`1..0` array-range trap** - when `RecordsReturned` is 0, naive code would index `$response[1..0]` which in PowerShell is `[1, 0]` (a length-2 array of two indices), not empty. The worker explicitly guards with `if ($recordsReturned -gt 0)`.
+- **Empty pages** - PowerShell expands `1..0` to two indices. The worker counts the rows it received and indexes them only when `$received -gt 0`. If the count differs from `RecordsReturned`, the tag stays eligible for retry.
 - **Filename collisions** - the sweep checks for names that share a filename before dispatching workers. For one-off exports, use a separate directory for each colliding tag. See [Conflicting filenames](recovery.md#conflicting-filenames).

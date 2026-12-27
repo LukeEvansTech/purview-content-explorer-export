@@ -29,9 +29,11 @@ Describe 'Content Explorer export and resume' {
                 [pscustomobject]@{ FileName = 'first'; SiteUrl = 'https://site.example' }
             } elseif ($scenario.Fault -eq 'short') {
                 [pscustomobject]@{ RecordsReturned = 1; MorePagesAvailable = $false }
-            } elseif ($scenario.Fault -in 'truncated', 'noCookie' -and $scenario.Calls -eq 3) {
+            } elseif ($scenario.Fault -in 'truncated', 'extra', 'noCookie' -and $scenario.Calls -eq 3) {
                 if ($scenario.Fault -eq 'truncated') {
                     [pscustomobject]@{ RecordsReturned = 2; MorePagesAvailable = $false }
+                } elseif ($scenario.Fault -eq 'extra') {
+                    [pscustomobject]@{ RecordsReturned = 0; MorePagesAvailable = $false }
                 } else {
                     [pscustomobject]@{ RecordsReturned = 1; MorePagesAvailable = $true }
                 }
@@ -86,7 +88,7 @@ Describe 'Content Explorer export and resume' {
         (Import-Csv "$csv.partial").FileName | Should -Be @("'=mail", 'first')
     }
 
-    It 'retains the usable rows of an incomplete <_> page' -ForEach @('truncated', 'noCookie') {
+    It 'retains the usable rows of an inconsistent <_> page' -ForEach @('truncated', 'extra', 'noCookie') {
         $scenario.Fault = $_
         & $sweep @options
         $LASTEXITCODE | Should -Be 1
@@ -183,7 +185,9 @@ Describe 'Content Explorer export and resume' {
         '"TagName","FileName"', '"A B","original"' | Set-Content $existing
         { & $sweep @options } | Should -Throw '*belongs to*'
         { & $sweep @options -Force } | Should -Throw '*belongs to*'
-        Move-Item $existing "$existing.previous"
+        Move-Item $existing "$existing.partial"
+        { & $sweep @options -Force } | Should -Throw '*belongs to*'
+        Move-Item "$existing.partial" "$existing.previous"
         { & $sweep @options -Force } | Should -Throw '*belongs to*'
         $scenario.Calls | Should -Be 0
         (Import-Csv "$existing.previous").FileName | Should -Be 'original'
