@@ -66,7 +66,7 @@ Output lands in `./output/`:
 After the sweep finishes, you should see a summary like:
 
 ```text
-processed=52 succeeded=52 skipped=0 failed=0
+processed=52 succeeded=52 skipped=0 failed=0 discoveryFailed=0
 ```
 
 The roll-up CSV is the file you'll work with:

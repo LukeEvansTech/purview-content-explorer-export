@@ -30,10 +30,7 @@ The most common cause is a `TagName` that doesn't actually exist in the tenant f
 
 ## Trainable Classifier enumeration: "cmdlet 'Get-DlpTrainableClassifier' not available"
 
-The cmdlet name for listing trainable classifiers varies by tenant rollout. The orchestrator detects this and prints a warning, skipping that tag type. Workarounds:
-
-1. Supply names via `-NameLike` against a known list of classifier names.
-2. Drop `TrainableClassifier` from `-TagTypes`.
+The cmdlet name for listing trainable classifiers varies by tenant rollout. The sweep logs a discovery failure and continues with other tag types. Restore access to the cmdlet or omit `TrainableClassifier` from `-TagTypes` if you do not need it. `-NameLike` only filters tags after discovery.
 
 ## `WARNING: The TotalCount value might be different from the total number of items returned`
 

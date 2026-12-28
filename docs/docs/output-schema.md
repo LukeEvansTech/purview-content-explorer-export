@@ -80,9 +80,10 @@ This means you can analyse a single CSV in Excel/Power BI without worrying about
 
 ## `sweep.log`
 
-Append-only, timestamped, one line per worker invocation:
+The sweep appends a timestamped line for each tag and each failed catalogue lookup. A catalogue failure has an empty tag name.
 
 ```text
+2026-04-30T14:32:00Z  fail    Sensitivity                ""                            Get-Label enumeration failed
 2026-04-30T14:32:01Z  ok      SensitiveInformationType   "Credit Card Number"          rows=42
 2026-04-30T14:32:08Z  skip    SensitiveInformationType   "U.S. Social Security Number" exists
 2026-04-30T14:32:09Z  fail    SensitiveInformationType   "Azure Storage Account Key"   <error message>
@@ -92,7 +93,7 @@ Status values:
 
 - `ok` - worker completed, per-tag CSV written (`rows=N` is the number of items)
 - `skip` - per-tag CSV already existed, worker not invoked (`exists`)
-- `fail` - worker threw, per-tag CSV not written; tag will retry on next run
+- `fail` - the catalogue lookup or tag export failed and will be retried on the next run
 
 ## Sample output
 

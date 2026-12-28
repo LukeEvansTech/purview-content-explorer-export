@@ -120,6 +120,7 @@ function Get-CETagInventory {
     # the worker twice and overwrite the same per-tag CSV.
     $seen = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
 
+    $failures = [ordered]@{}
     $fileOwners = @{}
     foreach ($tt in $TagTypes) {
         $map = Get-CETagTypeEnumeration -TagType $tt
@@ -127,7 +128,8 @@ function Get-CETagInventory {
         $nameProp = $map.NameProperty
 
         if (-not (Get-Command $cmdlet -ErrorAction SilentlyContinue)) {
-            Write-Warning "${tt}: cmdlet '$cmdlet' not available in this session. Skipping. (For TrainableClassifier, supply names via -NameLike against a known list, or omit this TagType.)"
+            $failures[$tt] = "cmdlet '$cmdlet' not available in this session"
+            Write-Warning "${tt}: $($failures[$tt])"
             continue
         }
 
@@ -135,6 +137,7 @@ function Get-CETagInventory {
         try {
             $items = & $cmdlet -ErrorAction Stop
         } catch {
+            $failures[$tt] = "$cmdlet enumeration failed"
             Write-Warning "$tt enumeration failed: $($_.Exception.Message)"
             continue
         }
@@ -156,10 +159,11 @@ function Get-CETagInventory {
             }
         }
     }
-    return ,$inventory.ToArray()
+    return [pscustomobject]@{ Tags = $inventory.ToArray(); Failures = $failures }
 }
 
-$inventory = Get-CETagInventory -TagTypes $TagTypes -NameLike $NameLike -NameNotLike $NameNotLike
+$discovery = Get-CETagInventory -TagTypes $TagTypes -NameLike $NameLike -NameNotLike $NameNotLike
+$inventory = $discovery.Tags
 Write-Host ("found {0} tag(s) after filtering:" -f $inventory.Count)
 $inventory | Group-Object TagType | ForEach-Object {
     Write-Host ("  {0}: {1}" -f $_.Name, $_.Count)
@@ -172,16 +176,15 @@ if ($namesFromFile) {
         foreach ($pattern in $namesFromFile) {
             if ($tag.TagName -like $pattern) {
                 [void]$matchedNames.Add($pattern)
-                break
             }
         }
     }
     $unmatched = @($namesFromFile | Where-Object { -not $matchedNames.Contains($_) })
     if ($unmatched.Count -gt 0) {
-        Write-Warning ("{0} of {1} name(s) from '{2}' did not match any tenant tag:" -f $unmatched.Count, $namesFromFile.Count, $NamesFile)
+        Write-Warning ("{0} of {1} name(s) from '{2}' did not match any discovered tag:" -f $unmatched.Count, $namesFromFile.Count, $NamesFile)
         foreach ($n in $unmatched) { Write-Host "  unmatched: $n" }
     } else {
-        Write-Host "all $($namesFromFile.Count) name(s) from NamesFile matched at least one tenant tag."
+        Write-Host "all $($namesFromFile.Count) name(s) from NamesFile matched at least one discovered tag."
     }
 }
 
@@ -210,6 +213,10 @@ function Write-SweepLog {
     $line = "{0}  {1,-7} {2,-26} {3,-50} {4}" -f $ts, $Status, $TagType, ('"' + $TagName + '"'), $Detail
     Add-Content -LiteralPath $logFile -Value $line
     Write-Host $line
+}
+
+foreach ($tt in $discovery.Failures.Keys) {
+    Write-SweepLog -Status 'fail' -TagType $tt -TagName '' -Detail $discovery.Failures[$tt]
 }
 
 foreach ($tag in $inventory) {
@@ -272,6 +279,7 @@ if ($perTagFiles.Count -gt 0) {
     Write-Host 'no per-tag files found; roll-up not generated.'
 }
 
-Write-Host ('processed={0} succeeded={1} skipped={2} failed={3}' -f $counts.processed, $counts.succeeded, $counts.skipped, $counts.failed)
+Write-Host ('processed={0} succeeded={1} skipped={2} failed={3} discoveryFailed={4}' -f `
+    $counts.processed, $counts.succeeded, $counts.skipped, $counts.failed, $discovery.Failures.Count)
 
-if ($counts.failed -gt 0) { exit 1 } else { exit 0 }
+if ($counts.failed -gt 0 -or $discovery.Failures.Count -gt 0) { exit 1 } else { exit 0 }

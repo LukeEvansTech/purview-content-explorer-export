@@ -194,7 +194,7 @@ A typical 50-SIT credential sweep takes ~1–1.5 hours; a wider sweep can run fo
 
 3. Use `-Force` to refresh completed tags. The worker keeps the previous CSV as `.csv.previous` until a successful refresh. See [Recovery](docs/docs/recovery.md) for details.
 
-The orchestrator exits with code 1 if any tag failed in the run, 0 otherwise. CI-style automation can re-run on non-zero exit.
+The sweep exits with code 1 if any requested catalogue could not be read or any tag failed to export. A catalogue that returned no tags counts as a successful read. CI-style automation can re-run on non-zero exit.
 
 ---
 
@@ -240,9 +240,10 @@ A text value that starts with `=`, `+`, `-`, `@`, a tab or a carriage return is 
 
 ### `sweep.log`
 
-Append-only, timestamped, one line per worker invocation:
+The sweep appends a timestamped line for each tag and each failed catalogue lookup. A catalogue failure has an empty tag name.
 
 ```text
+2026-04-30T14:32:00Z  fail    Sensitivity                ""                            Get-Label enumeration failed
 2026-04-30T14:32:01Z  ok      SensitiveInformationType   "Credit Card Number"          rows=42
 2026-04-30T14:32:08Z  skip    SensitiveInformationType   "U.S. Social Security Number" exists
 2026-04-30T14:32:09Z  fail    SensitiveInformationType   "Azure Storage Account Key"   <error message>
@@ -289,7 +290,7 @@ The most common cause is a TagName that doesn't actually exist in the tenant for
 
 **CSV with a `#` column header has the header silently dropped** — fixed. `Import-Csv` treats lines starting with `#` as comments. The orchestrator now reads the header line manually and feeds it to `ConvertFrom-Csv -Header`.
 
-**Trainable Classifier enumeration fails with "cmdlet 'Get-DlpTrainableClassifier' not available"** — the cmdlet name for listing trainable classifiers varies by tenant rollout. The orchestrator detects this and prints a warning, skipping that tag type. Workarounds: (a) supply names via `-NameLike` against a known list of classifier names, or (b) drop `TrainableClassifier` from `-TagTypes`.
+**Trainable Classifier enumeration fails with "cmdlet 'Get-DlpTrainableClassifier' not available"** — the cmdlet name for listing trainable classifiers varies by tenant rollout. The sweep logs a discovery failure and continues with other tag types. Restore access to the cmdlet or omit `TrainableClassifier` from `-TagTypes` if you do not need it. `-NameLike` only filters tags after discovery.
 
 **`Export-ContentExplorerData` returns `WARNING: The TotalCount value might be different from the total number of items returned`** — this is a benign warning emitted by the cmdlet on every call. Ignore it. To silence: edit the worker to add `-WarningAction SilentlyContinue` to the `Export-ContentExplorerData` call.
 
