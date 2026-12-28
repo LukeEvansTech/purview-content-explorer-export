@@ -15,14 +15,14 @@ The orchestrator's `-NameLike` is case-insensitive (PowerShell `-like`), so case
 
 ## How the orchestrator surfaces this
 
-After enumeration, names from your `-NamesFile` that matched none of the discovered tags are listed as a warning:
+After enumeration, names from your `-NamesFile` that matched none of the selected tags are listed as a warning:
 
 ```text
 loaded 315 name(s) from /path/to/sits.csv (column 'Name')
 enumerating SensitiveInformationType via Get-DlpSensitiveInformationType...
 found 265 tag(s) after filtering:
   SensitiveInformationType: 265
-WARNING: 50 of 315 name(s) from '/path/to/sits.csv' did not match any discovered tag:
+WARNING: 50 of 315 name(s) from '/path/to/sits.csv' did not match any selected tag:
   unmatched: All credentials
   unmatched: Australia drivers license number
   ...

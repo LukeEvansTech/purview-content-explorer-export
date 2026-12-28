@@ -181,10 +181,10 @@ if ($namesFromFile) {
     }
     $unmatched = @($namesFromFile | Where-Object { -not $matchedNames.Contains($_) })
     if ($unmatched.Count -gt 0) {
-        Write-Warning ("{0} of {1} name(s) from '{2}' did not match any discovered tag:" -f $unmatched.Count, $namesFromFile.Count, $NamesFile)
+        Write-Warning ("{0} of {1} name(s) from '{2}' did not match any selected tag:" -f $unmatched.Count, $namesFromFile.Count, $NamesFile)
         foreach ($n in $unmatched) { Write-Host "  unmatched: $n" }
     } else {
-        Write-Host "all $($namesFromFile.Count) name(s) from NamesFile matched at least one discovered tag."
+        Write-Host "all $($namesFromFile.Count) name(s) from NamesFile matched at least one selected tag."
     }
 }
 

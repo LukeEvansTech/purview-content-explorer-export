@@ -79,17 +79,27 @@ Describe 'Content Explorer export and resume' {
         $output = & $sweep @options -TagTypes Sensitivity, Retention 6>&1
         $LASTEXITCODE | Should -Be 1
         $scenario.Calls | Should -Be 0
-        $log | Should -FileContentMatch 'fail +Sensitivity '
+        $log | Should -FileContentMatch 'fail +Sensitivity +"" +Get-Label enumeration failed'
         $log | Should -FileContentMatch 'fail +Retention .*not available'
         ($output -join ' ') | Should -Match 'processed=0 .*discoveryFailed=2'
     }
 
     It 'keeps a dry run read-only when a catalogue fails' {
-        $output = & $sweep @options -DryRun -TagTypes Sensitivity, SensitiveInformationType 6>&1
+        $output = & $sweep @options -DryRun -TagTypes Sensitivity, SensitiveInformationType 3>&1 6>&1
+        ($output -join ' ') | Should -Match 'Sensitivity enumeration failed'
         ($output -join ' ') | Should -Match 'Sample'
         $scenario.Calls | Should -Be 0
         $log | Should -Not -Exist
         $rollup | Should -Not -Exist
+    }
+
+    It 'counts a failed worker and a later catalogue failure separately' {
+        $scenario.Fault = 'all'
+        $output = & $sweep @options -TagTypes SensitiveInformationType, Sensitivity 6>&1
+        $LASTEXITCODE | Should -Be 1
+        $log | Should -FileContentMatch 'fail +SensitiveInformationType +"Sample"'
+        $log | Should -FileContentMatch 'fail +Sensitivity +"" +Get-Label enumeration failed'
+        ($output -join ' ') | Should -Match 'processed=1 .*failed=1 discoveryFailed=1'
     }
 
     It 'accepts a successful empty catalogue' {
@@ -100,16 +110,19 @@ Describe 'Content Explorer export and resume' {
         ($output -join ' ') | Should -Match 'processed=0 .*discoveryFailed=0'
     }
 
-    It 'reports only the unmatched pattern with <First> first' -ForEach @(
+    It 'reports only unselected patterns with <First> first' -ForEach @(
         @{ First = 'Sample'; Second = 'Sam*' }
         @{ First = 'Sam*'; Second = 'Sample' }
     ) {
         $names = Join-Path $dir 'names.csv'
-        'Name', $First, $Second, 'Other' | Set-Content -LiteralPath $names
-        $output = & $sweep @options -NamesFile $names 6>&1
+        $scenario.Names = @('Sample', 'Excluded')
+        'Name', $First, $Second, 'Other', 'Excluded' | Set-Content -LiteralPath $names
+        $output = & $sweep @options -NamesFile $names -NameNotLike 'Excluded' 3>&1 6>&1
         $LASTEXITCODE | Should -Be 0
         $scenario.Calls | Should -Be 3
-        ($output -match 'unmatched:') -join '' | Should -Be '  unmatched: Other'
+        ($output -join ' ') | Should -Match '2 of 4 .*did not match any selected tag'
+        @($output -match 'unmatched:' | ForEach-Object { "$_".Trim() }) |
+            Should -Be @('unmatched: Other', 'unmatched: Excluded')
     }
 
     It 'keeps partial pages out of completed files and retries the whole tag once' {
