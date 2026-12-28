@@ -40,6 +40,11 @@ Describe 'Content Explorer export and resume' {
                 [pscustomobject]@{ FileName = 'usable'; SiteUrl = 'https://site.example' }
             } elseif ($scenario.Fault -eq 'repeat' -and $scenario.Calls -eq 3) {
                 [pscustomobject]@{ RecordsReturned = 0; MorePagesAvailable = $true; PageCookie = 'next' }
+            } elseif ($scenario.Fault -eq 'blank' -and $scenario.Calls -eq 3) {
+                [pscustomobject]@{ RecordsReturned = 0; MorePagesAvailable = $true; PageCookie = '  ' }
+            } elseif ($scenario.Fault -eq 'cycle' -and $scenario.Calls -le 4) {
+                $cookie = if ($PageCookie -eq 'next') { 'another' } else { 'next' }
+                [pscustomobject]@{ RecordsReturned = 0; MorePagesAvailable = $true; PageCookie = $cookie }
             } elseif ($scenario.Fault -eq 'second') {
                 throw 'Second page unavailable'
             } else {
@@ -56,6 +61,68 @@ Describe 'Content Explorer export and resume' {
         $script:rollup = Join-Path $dir 'items_all.csv'
         $script:log = Join-Path $dir 'sweep.log'
         $script:options = @{ Workloads = @('EXO', 'SPO'); OutDir = $dir }
+    }
+
+    It 'exports the available catalogue and reports failed discovery separately' {
+        $output = & $sweep @options -TagTypes Sensitivity, SensitiveInformationType 6>&1
+        $LASTEXITCODE | Should -Be 1
+        $scenario.Calls | Should -Be 3
+        $csv | Should -Exist
+        $rollup | Should -Exist
+        $log | Should -FileContentMatch 'fail +Sensitivity +"" +Get-Label enumeration failed'
+        $log | Should -FileContentMatch 'ok +SensitiveInformationType +"Sample"'
+        ($output -join ' ') | Should -Match 'succeeded=1 skipped=0 failed=0 discoveryFailed=1'
+    }
+
+    It 'fails when every catalogue throws or is unavailable' {
+        Mock Get-Command { $null } -ParameterFilter { $Name -eq 'Get-ComplianceTag' }
+        $output = & $sweep @options -TagTypes Sensitivity, Retention 6>&1
+        $LASTEXITCODE | Should -Be 1
+        $scenario.Calls | Should -Be 0
+        $log | Should -FileContentMatch 'fail +Sensitivity +"" +Get-Label enumeration failed'
+        $log | Should -FileContentMatch 'fail +Retention .*not available'
+        ($output -join ' ') | Should -Match 'processed=0 .*discoveryFailed=2'
+    }
+
+    It 'keeps a dry run read-only when a catalogue fails' {
+        $output = & $sweep @options -DryRun -TagTypes Sensitivity, SensitiveInformationType 3>&1 6>&1
+        ($output -join ' ') | Should -Match 'Sensitivity enumeration failed'
+        ($output -join ' ') | Should -Match 'Sample'
+        $scenario.Calls | Should -Be 0
+        $log | Should -Not -Exist
+        $rollup | Should -Not -Exist
+    }
+
+    It 'counts a failed worker and a later catalogue failure separately' {
+        $scenario.Fault = 'all'
+        $output = & $sweep @options -TagTypes SensitiveInformationType, Sensitivity 6>&1
+        $LASTEXITCODE | Should -Be 1
+        $log | Should -FileContentMatch 'fail +SensitiveInformationType +"Sample"'
+        $log | Should -FileContentMatch 'fail +Sensitivity +"" +Get-Label enumeration failed'
+        ($output -join ' ') | Should -Match 'processed=1 .*failed=1 discoveryFailed=1'
+    }
+
+    It 'accepts a successful empty catalogue' {
+        $scenario.Names = @()
+        $output = & $sweep @options 6>&1
+        $LASTEXITCODE | Should -Be 0
+        $scenario.Calls | Should -Be 0
+        ($output -join ' ') | Should -Match 'processed=0 .*discoveryFailed=0'
+    }
+
+    It 'reports only unselected patterns with <First> first' -ForEach @(
+        @{ First = 'Sample'; Second = 'Sam*' }
+        @{ First = 'Sam*'; Second = 'Sample' }
+    ) {
+        $names = Join-Path $dir 'names.csv'
+        $scenario.Names = @('Sample', 'Excluded')
+        'Name', $First, $Second, 'Other', 'Excluded' | Set-Content -LiteralPath $names
+        $output = & $sweep @options -NamesFile $names -NameNotLike 'Excluded' 3>&1 6>&1
+        $LASTEXITCODE | Should -Be 0
+        $scenario.Calls | Should -Be 3
+        ($output -join ' ') | Should -Match '2 of 4 .*did not match any selected tag'
+        @($output -match 'unmatched:' | ForEach-Object { "$_".Trim() }) |
+            Should -Be @('unmatched: Other', 'unmatched: Excluded')
     }
 
     It 'keeps partial pages out of completed files and retries the whole tag once' {
@@ -79,11 +146,12 @@ Describe 'Content Explorer export and resume' {
         $log | Should -FileContentMatch 'skip .*Sample'
     }
 
-    It 'rejects a <_> page without completing the tag' -ForEach @('short', 'repeat') {
+    It 'rejects a <_> page without completing the tag' -ForEach @('short', 'repeat', 'blank', 'cycle') {
         $scenario.Fault = $_
         & $sweep @options
         $LASTEXITCODE | Should -Be 1
-        $scenario.Calls | Should -Be 3
+        $expectedCalls = if ($_ -eq 'cycle') { 4 } else { 3 }
+        $scenario.Calls | Should -Be $expectedCalls
         $csv | Should -Not -Exist
         (Import-Csv "$csv.partial").FileName | Should -Be @("'=mail", 'first')
     }

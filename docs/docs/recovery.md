@@ -25,7 +25,7 @@ Use `-Force` to refresh an existing CSV, including when you change the workload 
 
 ## Exit codes
 
-The orchestrator exits with code 1 if any tag failed in the run, 0 otherwise. Useful for CI-style automation:
+The sweep exits with code 1 if any requested catalogue could not be read or any tag failed to export. A catalogue that returned no tags counts as a successful read. Useful for CI-style automation:
 
 ```bash
 ./Invoke-CESweep.ps1 -NamesFile ./my-sits.csv
