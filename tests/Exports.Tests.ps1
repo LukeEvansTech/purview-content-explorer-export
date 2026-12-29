@@ -334,3 +334,85 @@ Describe 'CSV helper failures under Continue' {
         { Export-CECsv -Rows $row -Path $TestDrive } | Should -Throw
     }
 }
+
+Describe 'Merge-CECsv' {
+    BeforeAll {
+        $script:helpers = Import-Module (Join-Path $PSScriptRoot '../lib/CEHelpers.psm1') -Force -PassThru
+    }
+    BeforeEach {
+        $script:dir = Join-Path $TestDrive ([guid]::NewGuid().ToString())
+        $null = New-Item -ItemType Directory -Path $dir
+        $script:merged = Join-Path $dir 'items_all.csv'
+        $script:sources = foreach ($name in 'mail', 'empty', 'site') { Join-Path $dir "items_$name.csv" }
+    }
+
+    It 'combines different columns in file order and keeps the cell text' {
+        [pscustomobject]@{ FileName = '=sum'; User = 'a, b' },
+        [pscustomobject]@{ FileName = "two`nlines"; User = 'say "hi"' } |
+            Export-Csv $sources[0] -NoTypeInformation
+        '"HeaderOnly"' | Set-Content $sources[1]
+        [pscustomobject]@{ 'Site[1]' = 'x'; fileName = 'last'; Keys = 'k' } |
+            Export-Csv $sources[2] -NoTypeInformation
+
+        Merge-CECsv -SourcePath $sources -Path $merged
+
+        $rows = @(Import-Csv $merged)
+        $rows[0].PSObject.Properties.Name |
+            Should -Be @('FileName', 'User', 'Site[1]', 'Keys', 'CEQuotedFields')
+        $rows.FileName | Should -Be @("'=sum", "two`nlines", 'last')
+        $rows.User | Should -Be @('a, b', 'say "hi"', '')
+        $rows.'Site[1]' | Should -Be @('', '', 'x')
+        $rows.Keys | Should -Be @('', '', 'k')
+        $rows.CEQuotedFields | Should -Be @('FileName', '', '')
+        @(Get-ChildItem $dir -Filter '*.tmp').Count | Should -Be 0
+    }
+
+    It 'writes a file without rows when every source is header-only' {
+        '"TagName"' | Set-Content $sources[0]
+        '"Other"' | Set-Content $sources[1]
+        'old' | Set-Content $merged
+        Merge-CECsv -SourcePath $sources[0, 1] -Path $merged
+        (Get-Content $merged -Raw).Trim() | Should -BeExactly ''
+    }
+
+    It 'keeps the earlier file when a source cannot be read' {
+        '"TagName"', '"Sample"' | Set-Content $sources[0]
+        'earlier' | Set-Content $merged
+        { Merge-CECsv -SourcePath $sources[0], (Join-Path $dir 'missing.csv') -Path $merged } | Should -Throw
+        Get-Content $merged | Should -Be 'earlier'
+        @(Get-ChildItem $dir -Filter '*.tmp').Count | Should -Be 0
+    }
+
+    It 'rejects a directory as the output file' {
+        '"TagName"', '"Sample"' | Set-Content $sources[0]
+        { Merge-CECsv -SourcePath $sources[0] -Path $dir } | Should -Throw '*Expected a file*'
+    }
+
+    It 'does not hold earlier rows in memory' {
+        $line = (1..10 | ForEach-Object { '"' + ('x' * 100) + '"' }) -join ','
+        $header = (1..10 | ForEach-Object { "Column$_" }) -join ','
+        $live = foreach ($count in 200, 4000) {
+            @($header) + @($line) * $count | Set-Content $sources[0]
+            & $helpers {
+                param($Source, $Path, $LastRow)
+                $probe = @{ Row = 0; LastRow = $LastRow; Bytes = 0 }
+                # Measure the live heap when the last row passes through.
+                function Read-MeasuredCsv {
+                    param($LiteralPath)
+                    $probe.Row = 0
+                    Microsoft.PowerShell.Utility\Import-Csv -LiteralPath $LiteralPath | ForEach-Object {
+                        if (++$probe.Row -eq $probe.LastRow) { $probe.Bytes = [GC]::GetTotalMemory($true) }
+                        $_
+                    }
+                }
+                Set-Alias -Scope Local -Name Import-Csv -Value Read-MeasuredCsv
+                Merge-CECsv -SourcePath $Source -Path $Path
+                $probe.Bytes
+            } $sources[0] $merged $count
+        }
+        @(Import-Csv $merged).Count | Should -Be 4000
+        $live[0] | Should -BeGreaterThan 0
+        # 3,800 more rows hold about 8 MB of cell text alone when they are collected.
+        ($live[1] - $live[0]) | Should -BeLessThan 3MB
+    }
+}

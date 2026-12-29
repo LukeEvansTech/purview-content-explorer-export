@@ -262,16 +262,8 @@ $perTagFiles = @(Get-ChildItem -LiteralPath $OutDir -File -Filter 'items_*.csv' 
 
 if ($perTagFiles.Count -gt 0) {
     Write-Host "rolling up $($perTagFiles.Count) per-tag file(s) into $rollupFile..."
-    $rollupRows = foreach ($f in $perTagFiles) {
-        Import-Csv -LiteralPath $f.FullName
-    }
-    if ($rollupRows) {
-        # Apply text conversion here too for exports from earlier versions.
-        Export-CECsv -Rows $rollupRows -Path $rollupFile
-    } else {
-        # All per-tag files were empty (header-only). Write an empty roll-up.
-        Set-Content -LiteralPath $rollupFile -Value '' -Encoding UTF8
-    }
+    # Applies text conversion here too for exports from earlier versions.
+    Merge-CECsv -SourcePath $perTagFiles.FullName -Path $rollupFile
 } elseif ($hasPrevious -and (Test-Path -LiteralPath $rollupFile -PathType Leaf)) {
     # A failed refresh of the only tag must not leave its old rows in the roll-up.
     Remove-Item -LiteralPath $rollupFile
