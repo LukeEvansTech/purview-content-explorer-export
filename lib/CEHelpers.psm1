@@ -119,7 +119,7 @@ function Merge-CECsv {
             Set-Content -LiteralPath $staged -Value '' -Encoding UTF8
         }
         if (Test-Path -LiteralPath $Path) {
-            # Move-Item -Force deletes the old file first. Replace does not, and keeps its permissions.
+            # Move-Item -Force deletes the old file first. Replace does not (and on Windows keeps its permissions).
             [IO.File]::Replace($staged, $Path, [NullString]::Value)
         } else {
             Move-Item -LiteralPath $staged -Destination $Path
