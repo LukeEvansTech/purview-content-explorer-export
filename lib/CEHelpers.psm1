@@ -49,6 +49,24 @@ function Assert-CEExportOwner {
     }
 }
 
+function Select-CEColumn {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string[]]$Columns,
+        [Parameter(Mandatory, ValueFromPipeline)][psobject]$InputObject
+    )
+    process {
+        # Match property names literally (including brackets).
+        $record = [ordered]@{}
+        foreach ($name in $Columns) {
+            $prop = $InputObject.PSObject.Properties[$name]
+            $record[$name] = $null
+            if ($null -ne $prop) { $record[$name] = $prop.Value }
+        }
+        [pscustomobject]$record
+    }
+}
+
 function Export-CECsv {
     [CmdletBinding()]
     param(
@@ -57,21 +75,58 @@ function Export-CECsv {
     )
     $ErrorActionPreference = 'Stop'
     # Export-Csv takes its schema from the first row. Project the first-seen
-    # union of columns, matching property names literally (including brackets).
+    # union of columns.
     $columns = [ordered]@{}
     foreach ($row in $Rows) {
         foreach ($prop in $row.PSObject.Properties) { $columns[$prop.Name] = $null }
     }
-    $Rows | ForEach-Object {
-        $record = [ordered]@{}
-        foreach ($name in $columns.psbase.Keys) {
-            $prop = $_.PSObject.Properties[$name]
-            $record[$name] = $null
-            if ($null -ne $prop) { $record[$name] = $prop.Value }
-        }
-        [pscustomobject]$record
-    } | ConvertTo-CETextRow -TrackEscapes |
+    $Rows | Select-CEColumn -Columns @($columns.psbase.Keys) |
+        ConvertTo-CETextRow -TrackEscapes |
         Export-Csv -LiteralPath $Path -Encoding UTF8 -NoTypeInformation
+}
+
+function Merge-CECsv {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string[]]$SourcePath,
+        [Parameter(Mandatory)][string]$Path
+    )
+    $ErrorActionPreference = 'Stop'
+    if (Test-Path -LiteralPath $Path -PathType Container) {
+        throw "Expected a file at '$Path'."
+    }
+    $Path = $PSCmdlet.GetUnresolvedProviderPathFromPSPath($Path)
+    # Every row of a CSV has the columns of its header, so one row per file is
+    # enough to find the union. Header-only files add no columns.
+    $columns = [ordered]@{}
+    foreach ($source in $SourcePath) {
+        $first = Import-Csv -LiteralPath $source | Select-Object -First 1
+        if ($null -eq $first) { continue }
+        foreach ($prop in $first.PSObject.Properties) { $columns[$prop.Name] = $null }
+    }
+    # Write next to the target, so a failed read leaves an earlier file as it was.
+    $staged = '{0}.{1}.tmp' -f $Path, [IO.Path]::GetRandomFileName()
+    try {
+        # psbase: a CSV column named Count hides the dictionary's own property.
+        if ($columns.psbase.Count -gt 0) {
+            # Keep this one pipeline: collecting the rows would hold the whole export in memory.
+            $SourcePath | ForEach-Object { Import-Csv -LiteralPath $_ } |
+                Select-CEColumn -Columns @($columns.psbase.Keys) |
+                ConvertTo-CETextRow -TrackEscapes |
+                Export-Csv -LiteralPath $staged -Encoding UTF8 -NoTypeInformation
+        } else {
+            # All files were empty (header-only). Write an empty file.
+            Set-Content -LiteralPath $staged -Value '' -Encoding UTF8
+        }
+        if (Test-Path -LiteralPath $Path) {
+            # Move-Item -Force deletes the old file first. Replace does not (and on Windows keeps its permissions).
+            [IO.File]::Replace($staged, $Path, [NullString]::Value)
+        } else {
+            Move-Item -LiteralPath $staged -Destination $Path
+        }
+    } finally {
+        if (Test-Path -LiteralPath $staged) { Remove-Item -LiteralPath $staged }
+    }
 }
 
 function Test-CETagNameFilter {
@@ -239,4 +294,4 @@ function ConvertTo-CETextRow {
     }
 }
 
-Export-ModuleMember -Function Get-CESafeName, Get-CEExportFileName, Assert-CEExportOwner, Export-CECsv, Test-CETagNameFilter, Get-CETagTypeEnumeration, Get-CEConfidenceSummary, Get-CESitName, ConvertTo-CETextRow
+Export-ModuleMember -Function Get-CESafeName, Get-CEExportFileName, Assert-CEExportOwner, Export-CECsv, Merge-CECsv, Test-CETagNameFilter, Get-CETagTypeEnumeration, Get-CEConfidenceSummary, Get-CESitName, ConvertTo-CETextRow
