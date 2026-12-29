@@ -397,10 +397,12 @@ Describe 'Merge-CECsv' {
     }
 
     It 'does not hold earlier rows in memory' {
-        @('FileName') + (1..4000 | ForEach-Object { "file-$_" }) | Set-Content $sources[0]
+        # Write enough data to fill the CSV writer's buffer well before the last row.
+        $text = 'x' * 100
+        @('FileName,Text') + (1..4000 | ForEach-Object { "file-$_,$text" }) | Set-Content $sources[0]
         $probe = & $helpers {
             param($Source, $Path)
-            $result = @{ Sampled = 0; Retained = 0 }
+            $result = @{ Sampled = 0; Retained = 0; OutputStarted = $false }
             function Read-MeasuredCsv {
                 param($LiteralPath)
                 # The pipeline copies rows but passes their unescaped strings through.
@@ -411,8 +413,14 @@ Describe 'Merge-CECsv' {
                         $samples.Add([WeakReference]::new($_.FileName))
                     } elseif ($_.FileName -eq 'file-4000') {
                         [GC]::Collect()
-                        $result.Sampled = $samples.Count
-                        $result.Retained = @($samples | Where-Object IsAlive).Count
+                        # Count every pass. Only the merge should reach the last row.
+                        $result.Sampled += $samples.Count
+                        $result.Retained += @($samples | Where-Object IsAlive).Count
+                        # Serialised lines could accumulate even after the input strings are gone.
+                        $staged = Get-ChildItem -LiteralPath (Split-Path -Parent $Path) -Filter '*.tmp'
+                        if ($staged) {
+                            $result.OutputStarted = @(Get-Content -LiteralPath $staged.FullName -TotalCount 2).Count -eq 2
+                        }
                     }
                     $_
                 }
@@ -424,6 +432,7 @@ Describe 'Merge-CECsv' {
 
         $probe.Sampled | Should -Be 4
         $probe.Retained | Should -Be 0
+        $probe.OutputStarted | Should -BeTrue
         (Import-Csv $merged | Measure-Object).Count | Should -Be 4000
     }
 }
