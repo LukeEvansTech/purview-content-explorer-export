@@ -106,7 +106,8 @@ function Merge-CECsv {
     # Write next to the target, so a failed read leaves an earlier file as it was.
     $staged = Join-Path (Split-Path -Parent $Path) ([IO.Path]::GetRandomFileName() + '.tmp')
     try {
-        if ($columns.Count -gt 0) {
+        # psbase: a CSV column named Count hides the dictionary's own property.
+        if ($columns.psbase.Count -gt 0) {
             # Keep this one pipeline: collecting the rows would hold the whole export in memory.
             $SourcePath | ForEach-Object { Import-Csv -LiteralPath $_ } |
                 Select-CEColumn -Columns @($columns.psbase.Keys) |

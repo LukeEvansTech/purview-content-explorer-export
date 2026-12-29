@@ -367,6 +367,14 @@ Describe 'Merge-CECsv' {
         @(Get-ChildItem $dir -Filter '*.tmp').Count | Should -Be 0
     }
 
+    It 'keeps the rows when a column has the name of a dictionary property' {
+        [pscustomobject]@{ Count = '7'; Keys = 'k'; Values = 'v' } | Export-Csv $sources[0] -NoTypeInformation
+        Merge-CECsv -SourcePath $sources[0] -Path $merged
+        $rows = @(Import-Csv $merged)
+        $rows.Count | Should -Be 1
+        $rows[0].PSObject.Properties['Count'].Value | Should -Be '7'
+    }
+
     It 'writes a file without rows when every source is header-only' {
         '"TagName"' | Set-Content $sources[0]
         '"Other"' | Set-Content $sources[1]
