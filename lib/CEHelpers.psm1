@@ -104,7 +104,7 @@ function Merge-CECsv {
         foreach ($prop in $first.PSObject.Properties) { $columns[$prop.Name] = $null }
     }
     # Write next to the target, so a failed read leaves an earlier file as it was.
-    $staged = Join-Path (Split-Path -Parent $Path) ([IO.Path]::GetRandomFileName() + '.tmp')
+    $staged = '{0}.{1}.tmp' -f $Path, [IO.Path]::GetRandomFileName()
     try {
         # psbase: a CSV column named Count hides the dictionary's own property.
         if ($columns.psbase.Count -gt 0) {
