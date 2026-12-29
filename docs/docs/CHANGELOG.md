@@ -28,6 +28,7 @@ Prerelease working state. Tag `v1.0.0` once the design has stabilised in real-te
 
 ### Fixed
 
+- The `Merge-CECsv` streaming test now checks whether earlier CSV values stay in memory. Unrelated PowerShell allocations could make the previous test fail on macOS.
 - Worker crashed on Windows PowerShell 5.1 (`Cannot convert "System.Object[]" to "System.Int32"`) for items carrying multiple SITs. On 5.1, piping a top-level JSON array through `ConvertFrom-Json` emits the whole array as one object (PowerShell 7 unrolls it), collapsing the per-SIT entries in `Get-CEConfidenceSummary`. Fixed by capturing the parse to a variable before filtering.
 - The `helpers/` reporting functions now identify labels and PII from row data instead of inferring tags from the CSV filename. The old filename match never matched the exporter's real `items_<TagType>_<safeName>.csv` output, so `Find-UnlabeledPII` and `Get-LabelCoverageByWorkload` silently found no labels end-to-end.
 - The `helpers/` functions identify items by `FileUrl` (SPO/ODB) falling back to `FileSourceUrl`+`FileName` (EXO/Teams), matched case-insensitively. The cmdlet's `Location` column duplicates `Workload` and is not an item identity - keying on it collapsed every workload to a single "item".

@@ -397,30 +397,42 @@ Describe 'Merge-CECsv' {
     }
 
     It 'does not hold earlier rows in memory' {
-        $line = (1..10 | ForEach-Object { '"' + ('x' * 100) + '"' }) -join ','
-        $header = (1..10 | ForEach-Object { "Column$_" }) -join ','
-        $live = foreach ($count in 200, 4000) {
-            @($header) + @($line) * $count | Set-Content $sources[0]
-            & $helpers {
-                param($Source, $Path, $LastRow)
-                $probe = @{ Row = 0; LastRow = $LastRow; Bytes = 0 }
-                # Measure the live heap when the last row passes through.
-                function Read-MeasuredCsv {
-                    param($LiteralPath)
-                    $probe.Row = 0
-                    Microsoft.PowerShell.Utility\Import-Csv -LiteralPath $LiteralPath | ForEach-Object {
-                        if (++$probe.Row -eq $probe.LastRow) { $probe.Bytes = [GC]::GetTotalMemory($true) }
-                        $_
+        # Write enough data to fill the CSV writer's buffer well before the last row.
+        $text = 'x' * 100
+        @('FileName,Text') + (1..4000 | ForEach-Object { "file-$_,$text" }) | Set-Content $sources[0]
+        $probe = & $helpers {
+            param($Source, $Path)
+            $result = @{ Sampled = 0; Retained = 0; OutputStarted = $false }
+            function Read-MeasuredCsv {
+                param($LiteralPath)
+                # The pipeline copies rows but passes their unescaped strings through.
+                # Weak references let us check those strings without keeping them alive.
+                $samples = [System.Collections.Generic.List[WeakReference]]::new()
+                Microsoft.PowerShell.Utility\Import-Csv -LiteralPath $LiteralPath | ForEach-Object {
+                    if ($_.FileName -in 'file-100', 'file-1000', 'file-2000', 'file-3000') {
+                        $samples.Add([WeakReference]::new($_.FileName))
+                    } elseif ($_.FileName -eq 'file-4000') {
+                        [GC]::Collect()
+                        # Count every pass. Only the merge should reach the last row.
+                        $result.Sampled += $samples.Count
+                        $result.Retained += @($samples | Where-Object IsAlive).Count
+                        # Serialised lines could accumulate even after the input strings are gone.
+                        $staged = Get-ChildItem -LiteralPath (Split-Path -Parent $Path) -Filter '*.tmp'
+                        if ($staged) {
+                            $result.OutputStarted = @(Get-Content -LiteralPath $staged.FullName -TotalCount 2).Count -eq 2
+                        }
                     }
+                    $_
                 }
-                Set-Alias -Scope Local -Name Import-Csv -Value Read-MeasuredCsv
-                Merge-CECsv -SourcePath $Source -Path $Path
-                $probe.Bytes
-            } $sources[0] $merged $count
-        }
-        @(Import-Csv $merged).Count | Should -Be 4000
-        $live[0] | Should -BeGreaterThan 0
-        # 3,800 more rows hold about 8 MB of cell text alone when they are collected.
-        ($live[1] - $live[0]) | Should -BeLessThan 3MB
+            }
+            Set-Alias -Scope Local -Name Import-Csv -Value Read-MeasuredCsv
+            Merge-CECsv -SourcePath $Source -Path $Path
+            $result
+        } $sources[0] $merged
+
+        $probe.Sampled | Should -Be 4
+        $probe.Retained | Should -Be 0
+        $probe.OutputStarted | Should -BeTrue
+        (Import-Csv $merged | Measure-Object).Count | Should -Be 4000
     }
 }
