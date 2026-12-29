@@ -95,6 +95,7 @@ function Merge-CECsv {
     if (Test-Path -LiteralPath $Path -PathType Container) {
         throw "Expected a file at '$Path'."
     }
+    $Path = $PSCmdlet.GetUnresolvedProviderPathFromPSPath($Path)
     # Every row of a CSV has the columns of its header, so one row per file is
     # enough to find the union. Header-only files add no columns.
     $columns = [ordered]@{}
@@ -117,7 +118,12 @@ function Merge-CECsv {
             # All files were empty (header-only). Write an empty file.
             Set-Content -LiteralPath $staged -Value '' -Encoding UTF8
         }
-        Move-Item -LiteralPath $staged -Destination $Path -Force
+        if (Test-Path -LiteralPath $Path) {
+            # Move-Item -Force deletes the old file first. Replace does not, and keeps its permissions.
+            [IO.File]::Replace($staged, $Path, [NullString]::Value)
+        } else {
+            Move-Item -LiteralPath $staged -Destination $Path
+        }
     } finally {
         if (Test-Path -LiteralPath $staged) { Remove-Item -LiteralPath $staged }
     }
